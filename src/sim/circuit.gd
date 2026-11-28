@@ -13,6 +13,14 @@ func add(e: Element) -> Element:
 	return e
 
 
+## Removes the element with the given id; no-op if absent.
+func remove(id: String) -> void:
+	for i in elements.size():
+		if elements[i].id == id:
+			elements.remove_at(i)
+			return
+
+
 func get_element(id: String) -> Element:
 	for e in elements:
 		if e.id == id:

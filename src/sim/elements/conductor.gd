@@ -3,6 +3,8 @@ extends Element
 ## One copper wire (core) of given cross-section and length.
 
 var current: float = 0.0
+var heat: float = 0.0  # thermal accumulator, see Thermal
+var damaged: bool = false
 var section_mm2: float
 var length_m: float
 var _a: String
