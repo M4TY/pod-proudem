@@ -50,14 +50,20 @@ Simulátor domácí elektroinstalace podle české praxe. Má bavit a učit: pro
 ## Rozdělení na plány
 
 1. Jádro simulace (headless, testované) — první plán.
-2. Editor půdorysu a kabelů.
-3. Detail krabice a rozvodnice.
-4. Přístroje, práce pod napětím, efekty.
-5. Kontrola normy, vysvětlení, encyklopedie.
-6. Ukládání, čas a UI.
+2. Editor: půdorys, kabely, detail krabice a rozvodnice (sloučeno, rozhodnuto 2026-11-28).
+3. Přístroje, práce pod napětím, efekty.
+4. Kontrola normy, vysvětlení, encyklopedie.
+5. Ukládání, čas a UI.
+
+## Rozhodnutí pro editor (2026-11-28)
+
+- Prvky se volně umisťují na zeď s krokem 10 cm; světlo kamkoli na strop.
+- Kabel = volná lomená čára přichycená na mřížku; délka = trasa + svislé úseky ke krabicím. Instalační zóny jen varují (plán 4).
+- Rozvodnice začíná jako prázdná DIN lišta; přístroje se vybírají z nabídky. Tlačítko „vložit typickou sestavu“.
+- Rozložení: nástroje vlevo, půdorys uprostřed, vybraný prvek vpravo, čas a poslední události dole. Detail krabice/rozvodnice přes celou plochu. Stav kabelu barvou: šedá bez napětí, zelená OK, oranžová hřeje, červená přetížení.
 
 ## Poznámky po plánu 1
 
 - **Tři fáze:** současný řešič počítá reálná čísla (stejnosměrný ekvivalent). Fáze posunuté o 120° vyžadují komplexní (fázorový) výpočet a sdílený PEN pro všechny fáze. Bude to samostatný plán, ne jen přidání zdrojů.
-- **Dotyk a uzemnění:** člověk je teď vztažen k zemi transformátoru, proto dotyk PE pod velkou zátěží hlásí slabou ránu. Plán 4 zavede místní uzemnění domu.
+- **Dotyk a uzemnění:** člověk je teď vztažen k zemi transformátoru, proto dotyk PE pod velkou zátěží hlásí slabou ránu. Plán 3 (přístroje) zavede místní uzemnění domu.
 - **Rozhraní pro editor:** prvky musí umět vypsat své svorky a parametry, odmítat duplicitní id a simulátor má poznat změnu bez ručního `mark_dirty()`. První úkol plánu 2.
