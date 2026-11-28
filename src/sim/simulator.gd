@@ -4,6 +4,7 @@ extends RefCounted
 
 const MAX_SETTLE_ITERATIONS: int = 10
 const BODY_ID: String = "__body"
+const GROUND_ID: String = "__ground"
 
 var circuit: Circuit
 var time: float = 0.0
@@ -70,17 +71,29 @@ func step(dt: float) -> Array[SimEvent]:
 
 func touch(terminal: String) -> SimEvent:
 	_detect_changes()
-	circuit.add(Resistor.new(BODY_ID, terminal, SimConstants.EARTH, SimConstants.BODY_R))
+	var added_ground: bool = not _has_terminal(SimConstants.LOCAL_EARTH)
+	if added_ground:
+		circuit.add(Resistor.new(GROUND_ID, SimConstants.LOCAL_EARTH, SimConstants.EARTH, SimConstants.GROUND_R))
+	circuit.add(Resistor.new(BODY_ID, terminal, SimConstants.LOCAL_EARTH, SimConstants.BODY_R))
 	_solve()
 	var body: float = absf(solution.current(BODY_ID + ":r"))
 	if is_nan(body):
 		body = 0.0
 	_settle(_pending)
 	circuit.remove(BODY_ID)
+	if added_ground:
+		circuit.remove(GROUND_ID)
 	_solve()
 	if body < SimConstants.SHOCK_MIN_CURRENT:
 		return null
 	return SimEvent.make(SimEvent.Type.SHOCK, terminal, body, time, body >= SimConstants.SHOCK_SEVERE_CURRENT)
+
+
+func _has_terminal(terminal: String) -> bool:
+	for e in circuit.elements:
+		if e.terminals().has(terminal):
+			return true
+	return false
 
 
 ## Integrates one substep, cutting it at exact thermal trip moments.

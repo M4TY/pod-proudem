@@ -11,6 +11,7 @@ static func build(inst: Installation) -> Circuit:
 	for wid: String in inst.wires:
 		var w: Wire = inst.wires[wid]
 		c.add(Conductor.new(w.id, w.end_a(), w.end_b(), w.section, w.length))
+	c.add(Resistor.new("house.ground", SimConstants.LOCAL_EARTH, SimConstants.EARTH, SimConstants.GROUND_R))
 	for end: String in inst.connections:
 		c.connect_terminals(end, inst.connections[end])
 	for id: String in inst.devices:
@@ -56,6 +57,7 @@ static func _add_panel(c: Circuit, d: PlacedDevice) -> void:
 	c.add(grid)
 	c.connect_terminals("panel.grid.L", "panel/supply.L")
 	c.connect_terminals("panel.grid.PEN", "panel/supply.PEN")
+	c.add(Resistor.new("panel.electrode", d.id + "/bar.PE", SimConstants.LOCAL_EARTH, SimConstants.EARTH_ELECTRODE_R))
 	for dn: Dictionary in d.din:
 		var id: String = dn["id"]
 		var p: String = d.id + "/" + id + "/"
