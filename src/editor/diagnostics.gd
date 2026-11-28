@@ -106,6 +106,10 @@ static func _wiring(ctl: EditorController, device_id: String) -> Array[String]:
 	if int(phase["cost"]) > 0:
 		return [_open_sentence(ctl, local, device_id, phase["path"])] as Array[String]
 	if _search(full, SUPPLY_L, n_term, false, [])["found"]:
+		var fed_from: String = _other_load_terminal(ctl, local, device_id, "N", "L")
+		if not fed_from.is_empty():
+			return [_tr("Nulák prvku %s vede na fázi (svorku L prvku %s).") \
+				% [CircuitBuilder.display_name(ctl.inst, device_id), CircuitBuilder.display_name(ctl.inst, fed_from)]] as Array[String]
 		return [_tr("Na svorce N je fáze — N musí vést na lištu N.")] as Array[String]
 	# neutral: strictly from the N bar, never back through the DIN poles or over the PE bar
 	var neutral: Dictionary = _search(local, BAR_N, n_term, true, [BAR_PE])
@@ -118,20 +122,29 @@ static func _wiring(ctl: EditorController, device_id: String) -> Array[String]:
 	return [] as Array[String]
 
 
-## A terminal of the device wired straight to the opposite terminal of another load: the two are in series.
+## A terminal of the device wired straight to the opposite terminal of another load, and the device
+## really sees a reduced voltage: the two are in series. Not a series hookup when the device's own L and
+## N are wired together (a short) or when the voltage is full or near zero.
 static func _series(ctl: EditorController, local: Dictionary, device_id: String) -> String:
-	var inst: Installation = ctl.inst
+	var u: float = float(ctl.device_state(device_id).get("voltage", 0.0))
+	if u <= SimConstants.DIAG_SERIES_MIN_VOLTAGE or u >= SimConstants.DIAG_FULL_VOLTAGE:
+		return ""
+	if _component(local, device_id + "/L", [BAR_N, BAR_PE], true).has(device_id + "/N"):
+		return ""
 	for pair: Array in [["L", "N"], ["N", "L"]]:
-		for node: String in _component(local, device_id + "/" + str(pair[0]), [BAR_N, BAR_PE], true):
-			var dev: String = node.get_slice("/", 0)
-			if dev == device_id or node != dev + "/" + str(pair[1]) or not _is_load(ctl, dev):
-				continue
-			var me: String = CircuitBuilder.display_name(inst, device_id)
-			var other: String = CircuitBuilder.display_name(inst, dev)
-			var u: float = float(ctl.device_state(device_id).get("voltage", 0.0))
-			if u < SimConstants.DIAG_FULL_VOLTAGE:
-				return _tr("%s má jen %d V — je v sérii s prvkem %s: nulák jednoho vede na svorku L druhého.") % [me, roundi(u), other]
-			return _tr("%s je v sérii s prvkem %s: nulák jednoho vede na svorku L druhého.") % [me, other]
+		var other: String = _other_load_terminal(ctl, local, device_id, str(pair[0]), str(pair[1]))
+		if not other.is_empty():
+			return _tr("%s má jen %d V — je v sérii s prvkem %s: nulák jednoho vede na svorku L druhého.") \
+				% [CircuitBuilder.display_name(ctl.inst, device_id), roundi(u), CircuitBuilder.display_name(ctl.inst, other)]
+	return ""
+
+
+## Another load whose terminal `theirs` is closed-wired (bars excluded) to this device's terminal `mine`; "" if none.
+static func _other_load_terminal(ctl: EditorController, local: Dictionary, device_id: String, mine: String, theirs: String) -> String:
+	for node: String in _component(local, device_id + "/" + mine, [BAR_N, BAR_PE], true):
+		var dev: String = node.get_slice("/", 0)
+		if dev != device_id and node == dev + "/" + theirs and _is_load(ctl, dev):
+			return dev
 	return ""
 
 
@@ -160,7 +173,7 @@ static func _open_sentence(ctl: EditorController, local: Dictionary, device_id: 
 				var out_node: String = Installation.PANEL_ID + "/" + str(e["el"]) + "/out"
 				var behind: Array[String] = _component(local, out_node, [], true)
 				if behind.has(BAR_N) or behind.has(BAR_PE):
-					return _tr("%s vybavil — za ním je zkrat. Najdi ho, než ho zapneš.") % CircuitBuilder.display_name(inst, e["el"])
+					return _tr("%s je vypnutý a za ním je zkrat. Najdi ho, než ho zapneš.") % CircuitBuilder.display_name(inst, e["el"])
 				return _tr("%s je vypnutý.") % CircuitBuilder.display_name(inst, e["el"])
 			Kind.SWITCH:
 				if int(e["gang"]) >= 0:

@@ -336,4 +336,33 @@ func test_diagnose_breaker_tripped_by_short() -> void:
 	_move(ctl, ids["k3"], c3 + ".N/b", ids["k3"] + "/L")
 	assert_true(not bool(ctl.device_state("b16_1")["closed"]), "B16 tripped on the short")
 	var lines: Array[String] = Diagnostics.explain(ctl, ids["k1"])
-	assert_eq(lines[0], "Jistič B16 vybavil — za ním je zkrat. Najdi ho, než ho zapneš.", _joined(lines))
+	assert_eq(lines[0], "Jistič B16 je vypnutý a za ním je zkrat. Najdi ho, než ho zapneš.", _joined(lines))
+
+
+func test_diagnose_short_next_to_plugged_appliances() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var ids: Dictionary = setup[1]
+	ctl.set_appliance(ids["k1"], "lamp")
+	ctl.set_appliance(ids["k2"], "lamp")
+	ctl.tick(0.1)
+	var c3: String = _cable_between(ctl, ids["k2"], ids["k3"])
+	_move(ctl, ids["k3"], c3 + ".N/b", ids["k3"] + "/L")
+	assert_true(not bool(ctl.device_state("b16_1")["closed"]), "B16 tripped on the short")
+	for k: String in ["k1", "k2", "k3"]:
+		var lines: Array[String] = Diagnostics.explain(ctl, ids[k])
+		assert_eq(lines[0], "Jistič B16 je vypnutý a za ním je zkrat. Najdi ho, než ho zapneš.", k + ": " + _joined(lines))
+
+
+func test_diagnose_neutral_on_closed_switched_leg() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var ids: Dictionary = setup[1]
+	var extra: Dictionary = _add_switch5_light(ctl, ids)
+	ctl.toggle_switch(extra["sw5"], 1)  # light 2 on
+	ctl.tick(0.1)
+	var c_lt: String = _cable_between(ctl, ids["box"], ids["light"])
+	_move(ctl, ids["box"], c_lt + ".N/a", extra["w2"])
+	assert_eq(Diagnostics.explain(ctl, ids["light"]), ["Nulák prvku %s vede na fázi (svorku L prvku %s)." \
+		% [_name(ctl, ids["light"]), _name(ctl, extra["l2"])]] as Array[String])
+	assert_eq(Diagnostics.explain(ctl, extra["l2"]), ["Funguje."] as Array[String])
