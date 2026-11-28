@@ -40,14 +40,13 @@ func wire(device_id: String, end_id: String, point_id: String) -> bool:
 	ctl.open_detail(device_id)
 	ctl.message = ""
 	var dc: DetailController = DetailController.new(ctl, device_id)
-	dc.safe_work = true  # the builder stands in for a de-energised installation: no shocks
 	var lay: Dictionary = dc.layout()
 	if not _has(lay["ends"], end_id) or not _has(lay["points"], point_id):
 		ctl.close_detail()
 		return false
 	dc.click_end(end_id)
 	dc.click_point(point_id)
-	var ok: bool = ctl.message == "" and ctl.inst.connections.get(end_id, "") == point_id
+	var ok: bool = ctl.inst.connections.get(end_id, "") == point_id
 	ctl.close_detail()
 	return ok
 
@@ -72,6 +71,21 @@ func insert_typical_panel() -> void:
 	ctl.open_detail(Installation.PANEL_ID)
 	DetailController.new(ctl, Installation.PANEL_ID).insert_typical()
 	ctl.close_detail()
+
+
+## Switches the panel main switch on or off the way an electrician would: off before wiring.
+func main_switch(on: bool) -> void:
+	for dn: Dictionary in (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+		if dn["type"] == "main_switch":
+			var sw: SwitchElement = _main_pole(dn["id"])
+			if sw != null and sw.state[0] != on:
+				ctl.toggle_din(dn["id"])
+	ctl.tick(0.0)
+
+
+func _main_pole(din_id: String) -> SwitchElement:
+	ctl.tick(0.0)
+	return ctl.sim.circuit.get_element(din_id + ".l") as SwitchElement
 
 
 func _has(arr: Array, id: String) -> bool:
@@ -144,10 +158,12 @@ func _socket_points(socket: String) -> Dictionary:
 ## Whole acceptance installation: typical panel, hallway and kitchen.
 func build_all() -> Dictionary:
 	insert_typical_panel()
+	main_switch(false)
 	var hall: Dictionary = build_hallway()
 	var kit: Dictionary = build_kitchen()
 	var out: Dictionary = {}
 	out.merge(hall)
 	out.merge(kit)
+	main_switch(true)
 	out["ok"] = bool(hall["ok"]) and bool(kit["ok"])
 	return out

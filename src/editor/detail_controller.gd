@@ -12,8 +12,6 @@ const END_GROUP_GAP: float = 0.03
 var ctl: EditorController
 var device_id: String = ""
 var selected_end: String = ""
-## When true, working on live parts gives no shock (test scaffolding that builds installations).
-var safe_work: bool = false
 
 
 func _init(ctl_: EditorController, device_id_: String) -> void:
@@ -185,36 +183,48 @@ func click_end(end_id: String) -> void:
 func click_point(point_id: String) -> void:
 	if selected_end.is_empty():
 		return
-	var shock_note: String = _shock_if_live([point_id, selected_end])
-	ctl.message = ctl.inst.connect_wire(selected_end, point_id)
-	if not shock_note.is_empty():
-		ctl.message = shock_note
+	var live_targets: Array[String] = _live_of([point_id, selected_end])
+	var refusal: String = ctl.inst.connect_wire(selected_end, point_id)
+	ctl.message = refusal
 	selected_end = ""
+	if refusal.is_empty():
+		_append_message(_shock_note(live_targets))
 
 
 func click_connected_end(end_id: String) -> void:
 	var w: Wire = ctl.inst.wires.get(end_id.get_slice("/", 0))
 	var was_connected: bool = ctl.inst.connections.has(end_id)
-	var shock_note: String = _shock_if_live([end_id])
+	var live_targets: Array[String] = _live_of([end_id]) if was_connected else ([] as Array[String])
+	var shock_note: String = _shock_note(live_targets)
 	ctl.inst.disconnect_wire(end_id)
 	selected_end = ""
 	ctl.message = tr("Odpojeno: %s") % _end_label(end_id, w) if was_connected and w != null else ""
-	if not shock_note.is_empty():
-		ctl.message = shock_note
+	_append_message(shock_note)
 
 
-## Touches the first live candidate (voltage against LOCAL_EARTH, as the tester measures it).
-## Returns the shock description, or "" when nothing live was touched or the current was harmless.
-## The caller still performs the wiring change: injury does not block the work.
-func _shock_if_live(candidates: Array[String]) -> String:
-	if safe_work:
-		return ""
+func _append_message(extra: String) -> void:
+	if extra.is_empty():
+		return
+	ctl.message = extra if ctl.message.is_empty() else ctl.message + " " + extra
+
+
+## Candidates carrying voltage against LOCAL_EARTH of at least TESTER_THRESHOLD (as the tester sees it).
+func _live_of(candidates: Array[String]) -> Array[String]:
+	var out: Array[String] = []
 	for target: String in candidates:
-		if float(Instruments.tester(ctl, target)["value"]) < SimConstants.TESTER_THRESHOLD:
-			continue
+		if float(Instruments.tester(ctl, target)["value"]) >= SimConstants.TESTER_THRESHOLD:
+			out.append(target)
+	return out
+
+
+## Touches the first live candidate that actually passes current; returns the shock description or "".
+## The wiring change is done regardless: injury does not block the work.
+func _shock_note(live_targets: Array[String]) -> String:
+	for target: String in live_targets:
+		ctl.tick(0.0)
 		var shock: SimEvent = ctl.sim.touch(target)
 		if shock == null:
-			return ""
+			continue
 		var batch: Array[SimEvent] = [shock]
 		batch.append_array(ctl.sim.step(0.0))
 		ctl.record_events(batch)

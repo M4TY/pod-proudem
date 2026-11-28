@@ -72,3 +72,27 @@ func test_disconnect_live_end_shocks() -> void:
 	d.click_end(end)
 	assert_true(ctl.last_shock != null, "disconnect shock")
 	assert_true(not ctl.inst.connections.has(end), "disconnected")
+
+
+func test_measuring_never_shocks() -> void:
+	var ctl: EditorController = _panel()
+	var live_pt: String = P + "b16_1/out"
+	Instruments.tester(ctl, live_pt)
+	Instruments.voltmeter(ctl, live_pt, P + "bar.N")
+	assert_true(ctl.last_shock == null, "measuring is safe")
+	assert_true(not ctl.events.any(func(e: SimEvent) -> bool: return e.type == SimEvent.Type.SHOCK), "no shock event")
+
+
+func test_live_connect_logs_rcd_trip() -> void:
+	var ctl: EditorController = _panel()
+	var d: DetailController = _jumper(ctl)
+	d.click_point(P + "b16_1/out")
+	assert_true(ctl.events.any(func(e: SimEvent) -> bool: return e.type == SimEvent.Type.RCD_TRIP), "RCD trip logged")
+
+
+func test_refused_connection_does_not_shock() -> void:
+	var ctl: EditorController = _panel()
+	var d: DetailController = _jumper(ctl)
+	d.click_point("nonexistent/point")
+	assert_true(ctl.last_shock == null, "refused: no shock")
+	assert_true(not ctl.message.is_empty(), "refusal reason shown")

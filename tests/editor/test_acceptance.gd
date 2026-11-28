@@ -126,6 +126,7 @@ func test_acceptance_short_circuit_trips_magnetically() -> void:
 	var setup: Array = _installed()
 	var ctl: EditorController = setup[0]
 	var b: AcceptanceBuilder = AcceptanceBuilder.new(ctl)
+	b.main_switch(false)  # switch off before wiring
 	var z: String = b.place("socket", Vector2(0.5, 0.0))
 	var c: String = b.cable("cyky_3x2_5", Installation.PANEL_ID, z)
 	assert_true(z != "" and c != "")
@@ -133,6 +134,7 @@ func test_acceptance_short_circuit_trips_magnetically() -> void:
 	assert_true(b.wire_cores(p, c, "a", {"L": p + "/b16_1/out", "N": p + "/bar.N", "PE": p + "/bar.PE"}))
 	assert_true(b.wire(z, c + ".L/b", z + "/L"))
 	assert_true(b.wire(z, c + ".N/b", z + "/L"), "L and N cores both on terminal L: a short")
+	b.main_switch(true)
 	ctl.tick(0.1)
 	ctl.tick(0.1)
 	var ev: SimEvent = _has_event(ctl, SimEvent.Type.BREAKER_MAGNETIC_TRIP, B16)
