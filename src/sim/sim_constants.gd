@@ -1,0 +1,21 @@
+class_name SimConstants
+extends RefCounted
+## All simulation tuning constants live here.
+
+const NOMINAL_VOLTAGE: float = 230.0  # V, nominal mains voltage
+const SOURCE_R_L: float = 0.2  # ohm, source internal resistance on the line (L) conductor
+const SOURCE_R_PEN: float = 0.2  # ohm, source internal resistance on the PEN conductor
+const COPPER_RHO: float = 0.0178  # ohm*mm^2/m, resistivity of copper
+const CONTACT_R: float = 0.001  # ohm, resistance of one closed contact/terminal
+const MIN_R: float = 0.0001  # ohm, lower bound for any resistance (avoids division by zero)
+const GMIN: float = 1e-9  # S, tiny conductance to ground keeping the matrix non-singular
+const IZ_TABLE: Dictionary = {1.5: 19.5, 2.5: 27.0, 4.0: 36.0, 6.0: 46.0}  # cross-section mm^2 -> max continuous current A
+const BREAKER_MAGNETIC_MULT: float = 5.0  # x In, instantaneous (magnetic) trip threshold multiple
+const BREAKER_THERMAL_K0: float = 1.13  # x In, current multiple below which thermal element never trips
+const BREAKER_THERMAL_H: float = 300.0  # thermal accumulator scale of the breaker (dimensionless heat units)
+const CABLE_THERMAL_H: float = 600.0  # thermal accumulator scale of the cable (dimensionless heat units)
+const BODY_R: float = 1000.0  # ohm, human body resistance
+const SHOCK_MIN_CURRENT: float = 0.005  # A, body current at which a shock is perceptible
+const SHOCK_SEVERE_CURRENT: float = 0.030  # A, body current considered dangerous
+const MAX_SUBSTEP: float = 1.0  # s, maximum simulation sub-step duration
+const EARTH: String = "EARTH"  # node name of the earth/ground reference
