@@ -31,6 +31,8 @@ func step(dt: float) -> Array[SimEvent]:
 		var sub: float = minf(remaining, SimConstants.MAX_SUBSTEP)
 		remaining -= sub
 		_advance(sub, events)
+	if _dirty:
+		_settle(events)
 	return events
 
 
@@ -42,7 +44,7 @@ func touch(terminal: String) -> SimEvent:
 		body = 0.0
 	_settle(_pending)
 	circuit.remove(BODY_ID)
-	_dirty = true
+	_solve()
 	if body < SimConstants.SHOCK_MIN_CURRENT:
 		return null
 	return SimEvent.make(SimEvent.Type.SHOCK, terminal, body, time, body >= SimConstants.SHOCK_SEVERE_CURRENT)
@@ -118,6 +120,8 @@ func _settle(events: Array[SimEvent]) -> void:
 func _solve() -> void:
 	solution = MnaSolver.solve(circuit)
 	_dirty = false
+	if not solution.ok:
+		push_error("Simulator: circuit solve failed (singular or non-finite system); results are not valid, do not treat as dead circuit")
 
 
 func _check_overload(events: Array[SimEvent]) -> void:
@@ -125,7 +129,10 @@ func _check_overload(events: Array[SimEvent]) -> void:
 		if not e is Conductor:
 			continue
 		var w := e as Conductor
-		var over: bool = w.current > w.iz()
+		var limit: float = w.iz()
+		if limit <= 0.0:
+			continue
+		var over: bool = w.current > limit
 		if over and not _overloaded.get(w.id, false):
 			events.append(SimEvent.make(SimEvent.Type.CABLE_OVERLOAD, w.id, w.current, time))
 		_overloaded[w.id] = over

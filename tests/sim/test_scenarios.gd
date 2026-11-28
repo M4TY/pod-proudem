@@ -122,3 +122,28 @@ func test_switch_in_neutral_still_live() -> void:
 		return
 	assert_eq(e.type, SimEvent.Type.SHOCK)
 	assert_true(e.value > SimConstants.SHOCK_MIN_CURRENT)
+
+
+func test_touch_leaves_solution_without_body() -> void:
+	var inst := _install(true)
+	var sim: Simulator = inst["sim"]
+	var rcd: Rcd = inst["rcd"]
+	sim.step(0.0)
+	assert_true(sim.touch("zas.L") != null)
+	assert_near(sim.solution.current("__body:r"), 0.0, 1e-12)
+	# The touch tripped the RCD; the re-solved circuit shows it open with no residual.
+	assert_true(not rcd.closed)
+	assert_near(rcd.residual, 0.0, 1e-12)
+
+
+func test_touch_restores_rcd_residual_when_rcd_stays_closed() -> void:
+	var inst := _install(true)
+	var sim: Simulator = inst["sim"]
+	var rcd: Rcd = inst["rcd"]
+	# Make the RCD unable to trip during the touch: huge threshold.
+	rcd.residual_a = 1000.0
+	sim.step(0.0)
+	var before := rcd.residual
+	assert_true(sim.touch("zas.L") != null)
+	assert_near(sim.solution.current("__body:r"), 0.0, 1e-12)
+	assert_near(rcd.residual, before, 1e-9)

@@ -143,3 +143,27 @@ func test_solve_60_nodes_fast() -> void:
 	var elapsed_ms := (Time.get_ticks_usec() - start) / 1000.0
 	assert_true(sol.ok)
 	assert_true(elapsed_ms < 20.0, "solve took %.2f ms" % elapsed_ms)
+
+
+func test_step_returns_settled_after_trip_at_step_end() -> void:
+	var setup := _breaker_with_loads([2200.0, 2000.0, 2200.0])
+	var sim: Simulator = setup[0]
+	var breaker: Breaker = setup[1]
+	sim.step(0.0)
+	sim.step(breaker.time_to_thermal_trip() - 0.5)
+	assert_true(breaker.closed)
+	var events := sim.step(breaker.time_to_thermal_trip())
+	assert_true(_has(events, SimEvent.Type.BREAKER_THERMAL_TRIP))
+	assert_true(not breaker.closed)
+	assert_eq(breaker.current, 0.0)
+
+
+func test_unknown_section_conductor_no_false_overload() -> void:
+	var c := Circuit.new()
+	c.add(GridSource.new("g"))
+	c.add(Conductor.new("w", "g.L", "x", 3.3, 10.0))
+	c.add(Load.new("load", "x", "g.PEN", 2000.0))
+	var sim := Simulator.new(c)
+	var events := sim.step(1.0)
+	assert_true(not _has(events, SimEvent.Type.CABLE_OVERLOAD))
+	assert_true((c.get_element("w") as Conductor).current > 1.0)

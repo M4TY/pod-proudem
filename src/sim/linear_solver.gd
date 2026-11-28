@@ -21,7 +21,7 @@ static func solve(a: Array[PackedFloat64Array], b: PackedFloat64Array) -> Packed
 			if v > pivot_abs:
 				pivot_abs = v
 				pivot_row = r
-		if pivot_abs < PIVOT_EPS:
+		if not (pivot_abs >= PIVOT_EPS):  # also catches NaN
 			return PackedFloat64Array()
 		if pivot_row != col:
 			var tmp_row: PackedFloat64Array = m[col]

@@ -20,7 +20,8 @@ func assert_eq(actual: Variant, expected: Variant, msg: String = "") -> void:
 
 func assert_near(actual: float, expected: float, tol: float, msg: String = "") -> void:
 	assertions += 1
-	if absf(actual - expected) > tol:
+	var ok: bool = actual == expected or (is_finite(actual) and is_finite(expected) and absf(actual - expected) <= tol)
+	if not ok:
 		failures.append("assert_near failed: actual=%s expected=%s tol=%s%s" % [str(actual), str(expected), str(tol), _suffix(msg)])
 
 

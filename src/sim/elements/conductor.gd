@@ -30,6 +30,10 @@ func iz() -> float:
 	return SimConstants.IZ_TABLE[section_mm2]
 
 
+func heat_ratio() -> float:
+	return heat / SimConstants.CABLE_THERMAL_H
+
+
 func branches() -> Array[Branch]:
 	return [Branch.make(_a, _b, resistance(), id + ":r")]
 

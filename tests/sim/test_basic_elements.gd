@@ -75,3 +75,10 @@ func test_dead_short_without_protection_is_finite() -> void:
 	var sol := MnaSolver.solve(c)
 	assert_true(sol.ok)
 	assert_near(g.current_l, 230.0 / 0.4, 1.0)
+
+
+func test_conductor_heat_ratio() -> void:
+	var w := Conductor.new("w", "a", "b", 1.5, 10.0)
+	assert_eq(w.heat_ratio(), 0.0)
+	w.heat = SimConstants.CABLE_THERMAL_H * 0.5
+	assert_near(w.heat_ratio(), 0.5, 1e-12)

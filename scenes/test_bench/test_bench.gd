@@ -140,8 +140,6 @@ func _build_ui() -> void:
 	t.default_font_size = UI_FONT_SIZE
 	t.set_constant("separation", "VBoxContainer", 10)
 	theme = t
-	_fit_to_viewport()
-	get_viewport().size_changed.connect(_fit_to_viewport)
 
 	var bg := ColorRect.new()
 	bg.color = Color(0.11, 0.12, 0.14)
@@ -201,11 +199,6 @@ func _build_ui() -> void:
 	log_label.scroll_following = true
 	log_label.bbcode_enabled = true
 	panel_log.add_child(log_label)
-
-
-func _fit_to_viewport() -> void:
-	position = Vector2.ZERO
-	size = get_viewport_rect().size
 
 
 func _panel(parent: Control, title: String) -> VBoxContainer:
@@ -298,6 +291,7 @@ func _toggle_protection_rcd() -> void:
 
 func _touch(terminal: String, what: String) -> void:
 	var ev := sim.touch(terminal)
+	_handle_events(sim.step(0.0))
 	if ev == null:
 		_log("Sáhl jsi na %s. Nic — bez napětí. Takhle to má být: vypnout, zajistit, ověřit zkoušečkou." % what)
 	else:
@@ -323,9 +317,11 @@ func _refresh() -> void:
 	var u := sol.voltage_between("zas.L", "zas.N") if sol != null else 0.0
 	(labels["zas_u"] as Label).text = "Napětí v zásuvce: %.1f V" % u
 	(labels["kab_i"] as Label).text = "Proud kabelem 2,5 mm²: %.1f A (dovoleno %.0f A)" % [kitchen_l.current, kitchen_l.iz()]
-	var drop := 230.0 - u if kitchen_l.current > 0.01 else 0.0
+	var drop := 0.0
+	if sol != null and kitchen_l.current > 0.01:
+		drop = absf(sol.voltage_between("B16.out", "zas.L")) + absf(sol.voltage_between("zas.N", "N"))
 	(labels["kab_drop"] as Label).text = "Úbytek napětí: %.1f V (%.1f %%)" % [drop, drop / 230.0 * 100.0]
-	var cable_ratio := kitchen_l.heat / SimConstants.CABLE_THERMAL_H
+	var cable_ratio := kitchen_l.heat_ratio()
 	(labels["kab_heat_lbl"] as Label).text = "Oteplení kabelu: %d %%" % int(cable_ratio * 100.0)
 	(bars["kab_heat"] as ProgressBar).value = clampf(cable_ratio * 100.0, 0.0, 100.0)
 

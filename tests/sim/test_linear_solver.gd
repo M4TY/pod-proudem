@@ -31,3 +31,10 @@ func test_does_not_mutate_input() -> void:
 	assert_eq(a[1][0], 1.0)
 	assert_eq(b[0], 2.0)
 	assert_eq(b[1], 3.0)
+
+
+func test_nan_in_matrix_returns_empty() -> void:
+	var a: Array[PackedFloat64Array] = [PackedFloat64Array([NAN, 1]), PackedFloat64Array([1, 1])]
+	assert_eq(LinearSolver.solve(a, PackedFloat64Array([2, 3])).size(), 0)
+	var a2: Array[PackedFloat64Array] = [PackedFloat64Array([1, 1]), PackedFloat64Array([1, NAN])]
+	assert_eq(LinearSolver.solve(a2, PackedFloat64Array([2, 3])).size(), 0)
