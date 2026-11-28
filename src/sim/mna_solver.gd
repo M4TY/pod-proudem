@@ -18,6 +18,8 @@ static func solve(c: Circuit) -> Solution:
 	for s in sources:
 		terminals[s.pos] = true
 		terminals[s.neg] = true
+	for t in c.linked_terminals():
+		terminals[t] = true
 	var index: Dictionary = {}
 	for t: String in terminals:
 		var root := c.node_of(t)

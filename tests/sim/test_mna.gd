@@ -129,3 +129,13 @@ func test_singular_gives_not_ok_and_zeros() -> void:
 	assert_eq(sol.voltage("A"), 0.0)
 	assert_eq(sol.current("s1:v"), 0.0)
 	assert_true(spy.got == sol)
+
+
+func test_link_only_terminal_has_node_voltage() -> void:
+	var c := Circuit.new()
+	c.add(Source.new("src", "A", SimConstants.EARTH, 10.0))
+	c.add(Resistor.new("r", "A", SimConstants.EARTH, 100.0))
+	c.connect_terminals("A", "J")
+	var sol := MnaSolver.solve(c)
+	assert_near(sol.voltage("J"), sol.voltage("A"), 1e-12)
+	assert_near(sol.voltage("J"), 10.0, 1e-5)

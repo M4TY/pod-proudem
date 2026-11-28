@@ -34,6 +34,16 @@ func disconnect_all(terminal: String) -> void:
 	_dirty = true
 
 
+## All terminals mentioned in connect_terminals links.
+func linked_terminals() -> Array[String]:
+	var out: Array[String] = []
+	for l in _links:
+		for t in l:
+			if not out.has(t):
+				out.append(t)
+	return out
+
+
 ## Root terminal of the set containing `terminal`. The set containing EARTH always has root EARTH.
 func node_of(terminal: String) -> String:
 	_rebuild()
