@@ -44,6 +44,7 @@ static func format_current(a: float) -> String:
 static func format_resistance(r: float) -> String:
 	if is_inf(r) or r > SimConstants.OHM_OPEN:
 		return _tr("∞ (rozpojeno)")
+	r = snappedf(r, 0.01)
 	if r >= 1000.0:
 		return _dec(r / 1000.0) + " kΩ"
 	return _dec(r) + " Ω"
@@ -81,7 +82,8 @@ static func ohmmeter(ctl: EditorController, a: String, b: String) -> Dictionary:
 			return _res(false, 0.0, _tr("Pod napětím!"), _tr("Ohmmetrem měř jen bez napětí — vypni jistič."))
 	var copy: Circuit = CircuitBuilder.build(ctl.inst)
 	for e: Element in copy.elements.duplicate():
-		if e is GridSource:
+		# no supply and no earth return paths (house.ground, panel.electrode): only the probes reference EARTH
+		if e is GridSource or e.terminals().has(SimConstants.EARTH) or e.terminals().has(SimConstants.LOCAL_EARTH):
 			copy.remove(e.id)
 	Simulator.copy_state(ctl.sim.circuit, copy)
 	if copy.node_of(a) == copy.node_of(b):

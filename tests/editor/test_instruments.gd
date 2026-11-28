@@ -197,6 +197,7 @@ func test_formatting() -> void:
 	assert_eq(Instruments.format_resistance(881.0), "881 Ω")
 	assert_eq(Instruments.format_resistance(0.456), "0,46 Ω")
 	assert_eq(Instruments.format_resistance(1200.0), "1,2 kΩ")
+	assert_eq(Instruments.format_resistance(999.996), "1 kΩ")
 	assert_eq(Instruments.format_resistance(INF), "∞ (rozpojeno)")
 	assert_eq(Instruments.format_resistance(2.0e6), "∞ (rozpojeno)")
 
@@ -211,3 +212,32 @@ func test_point_label() -> void:
 	var cid: String = _cable_between(ctl, Installation.PANEL_ID, k1)
 	var end: String = Instruments.point_label(ctl, cid + ".N/b")
 	assert_true(end.contains("Zásuvka 1") and end.ends_with("· N"), end)
+
+
+func test_ohmmeter_pe_core_continuity_and_open() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var ids: Dictionary = setup[1]
+	_off(ctl, "b16_1")
+	var wid: String = _cable_between(ctl, ids["k2"], ids["k3"]) + ".PE"
+	var w: Wire = ctl.inst.wires[wid]
+	var expected: float = SimConstants.COPPER_RHO * w.length / w.section
+	var rev: int = ctl.inst.revision
+	var m: Dictionary = Instruments.ohmmeter(ctl, w.end_a(), w.end_b())
+	assert_true(m["ok"], m["text"])
+	assert_near(m["value"], expected, expected * 0.05, "PE core, no earth shunt")
+	Instruments.clamp_cable(ctl, _cable_between(ctl, ids["k2"], ids["k3"]))
+	assert_eq(ctl.inst.revision, rev, "measuring does not touch the installation")
+	ctl.inst.disconnect_wire(w.end_b())
+	var open: Dictionary = Instruments.ohmmeter(ctl, w.end_a(), ids["k3"] + "/PE")
+	assert_eq(open["text"], "∞ (rozpojeno)", "open PE core")
+
+
+func test_ohmmeter_insulation_l_pe_dead_socket() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var k1: String = (setup[1] as Dictionary)["k1"]
+	_off(ctl, "b16_1")
+	var m: Dictionary = Instruments.ohmmeter(ctl, k1 + "/L", k1 + "/PE")
+	assert_true(m["ok"])
+	assert_eq(m["text"], "∞ (rozpojeno)", "insulation intact")
