@@ -68,6 +68,18 @@ func remove_device(id: String) -> void:
 	_touch()
 
 
+## Plugs an appliance ("" = unplug) into a socket. Returns false when rejected.
+func set_appliance(id: String, appliance: String) -> bool:
+	var d: PlacedDevice = devices.get(id)
+	if d == null or d.type_id != "socket":
+		return false
+	if appliance != "" and Catalog.appliance(appliance).is_empty():
+		return false
+	d.appliance = appliance
+	_touch()
+	return true
+
+
 # ---- cables ----
 
 func add_cable(type_id: String, from_id: String, to_id: String, path: PackedVector2Array) -> String:

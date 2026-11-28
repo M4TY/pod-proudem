@@ -166,6 +166,9 @@ func _click_place(p: Vector2) -> void:
 
 
 func _click_cable(p: Vector2) -> void:
+	if Catalog.cable(cable_type).is_empty():
+		message = tr("Nejdřív vyberte typ kabelu.")
+		return
 	var dev: String = device_at(p)
 	if cable_from.is_empty():
 		if dev == "":
@@ -184,7 +187,7 @@ func _click_cable(p: Vector2) -> void:
 		return
 	var cid: String = inst.add_cable(cable_type, cable_from, dev, cable_draft)
 	if cid == "":
-		message = tr("Nejdřív vyberte typ kabelu.")
+		message = tr("Kabel se nepodařilo vytvořit.")
 		return
 	message = ""
 	selected = cid
@@ -216,13 +219,10 @@ func _click_delete(p: Vector2) -> void:
 
 ## Plugs an appliance ("" = unplug) into a socket.
 func set_appliance(device_id: String, appliance: String) -> void:
-	var d: PlacedDevice = inst.devices.get(device_id)
-	if d == null or d.type_id != "socket" or (appliance != "" and Catalog.appliance(appliance).is_empty()):
+	if inst.set_appliance(device_id, appliance):
+		message = ""
+	else:
 		message = tr("Sem spotřebič zapojit nejde.")
-		return
-	d.appliance = appliance
-	inst.revision += 1
-	message = ""
 
 
 # ---- simulation ----

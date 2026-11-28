@@ -232,3 +232,20 @@ func test_total_price() -> void:
 	inst.add_din("rcd")
 	inst.add_jumper(Catalog.COLOR_L)
 	assert_near(inst.total_price(), 120.0 + 25.0 + 3.2 * 40.0 + 12.0 + 900.0 + 5.0, 1e-6)
+
+
+func test_set_appliance() -> void:
+	var inst: Installation = Installation.new_default()
+	var s: String = inst.add_device("socket", Vector2(1.0, 0.0))
+	var l: String = inst.add_device("junction_box", Vector2(2.0, 0.0))
+	var rev: int = inst.revision
+	assert_true(inst.set_appliance(s, "kettle"))
+	assert_eq(inst.devices[s].appliance, "kettle")
+	assert_true(inst.revision > rev)
+	rev = inst.revision
+	assert_true(not inst.set_appliance(s, "nonsense"))
+	assert_true(not inst.set_appliance(l, "kettle"))
+	assert_true(not inst.set_appliance("nope", "kettle"))
+	assert_eq(inst.revision, rev)
+	assert_true(inst.set_appliance(s, ""))
+	assert_eq(inst.devices[s].appliance, "")

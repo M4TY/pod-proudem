@@ -171,13 +171,14 @@ func test_cable_state_colors() -> void:
 	assert_eq(ctl.cable_state(c), EditorController.CableState.DEAD, "main switch off")
 
 
-func test_cable_state_warm_on_three_appliances() -> void:
+## Feed cable (panel -> junction box, given cable type) loaded by three appliances (26 A).
+func _three_appliances(feed_type: String) -> String:
 	var inst: Installation = Installation.new_default()
 	inst.insert_typical_panel()
 	var jb: String = inst.add_device("junction_box", Vector2(3.0, 0.0))
 	var wl: String = jb + "/" + inst.add_wago(jb, "wago_5")
 	var wn: String = jb + "/" + inst.add_wago(jb, "wago_5")
-	var feed: String = inst.add_cable("cyky_3x2_5", "panel", jb, PackedVector2Array())
+	var feed: String = inst.add_cable(feed_type, "panel", jb, PackedVector2Array())
 	_wire(inst, feed, {"L": "panel/b16_1/out", "N": "panel/bar.N"}, {"L": wl, "N": wn})
 	for i: int in 3:
 		var s: String = inst.add_device("socket", Vector2(1.0 + i * 0.5, 0.0))
@@ -185,8 +186,44 @@ func test_cable_state_warm_on_three_appliances() -> void:
 		var c: String = inst.add_cable("cyky_3x2_5", jb, s, PackedVector2Array())
 		_wire(inst, c, {"L": wl, "N": wn}, {"L": s + "/L", "N": s + "/N"})
 	ctl = EditorController.new(inst)
+	return feed
+
+
+func test_cable_state_warm_on_three_appliances() -> void:
+	var feed: String = _three_appliances("cyky_3x2_5")
 	ctl.tick(0.0)
 	assert_eq(ctl.cable_state(feed), EditorController.CableState.WARM)
+
+
+func test_cable_state_over_when_current_exceeds_iz() -> void:
+	var feed: String = _three_appliances("cyky_3x1_5")  # 26 A > Iz 19.5 A
+	ctl.tick(0.0)
+	assert_eq(ctl.cable_state(feed), EditorController.CableState.OVER)
+
+
+func test_cable_state_over_when_damaged() -> void:
+	var inst: Installation = Installation.new_default()
+	inst.insert_typical_panel()
+	var s: String = inst.add_device("socket", Vector2(1.0, 0.0))
+	var c: String = inst.add_cable("cyky_3x2_5", "panel", s, PackedVector2Array())
+	_wire(inst, c, {"L": "panel/b16_1/out", "N": "panel/bar.N"}, {"L": s + "/L", "N": s + "/N"})
+	ctl = EditorController.new(inst)
+	ctl.tick(0.0)
+	assert_eq(ctl.cable_state(c), EditorController.CableState.LIVE)
+	(ctl.sim.circuit.get_element(c + ".L") as Conductor).damaged = true
+	assert_eq(ctl.cable_state(c), EditorController.CableState.OVER)
+
+
+func test_din_current_and_heat_under_load() -> void:
+	_three_appliances("cyky_3x2_5")
+	ctl.tick(0.0)
+	assert_near(ctl.device_state("hv1")["current"], 26.0, 1.5)
+	assert_near(ctl.device_state("b16_1")["current"], 26.0, 1.5)
+	assert_near(ctl.device_state("fi1")["current"], 26.0, 1.5)
+	assert_near(ctl.device_state("b10_1")["current"], 0.0, 1e-6)
+	assert_near(ctl.device_state("b16_1")["heat"], 0.0, 1e-9)
+	ctl.tick(1.0)
+	assert_true(ctl.device_state("b16_1")["heat"] > 0.0, "overloaded breaker heats")
 
 
 func test_toggle_din_main_switch_kills_everything() -> void:
@@ -218,8 +255,23 @@ func test_toggle_breaker_and_rcd() -> void:
 	assert_true(not ctl.device_state("fi1")["closed"])
 
 
-func test_events_capped_and_pause() -> void:
-	var s: String = _socket_ctl()
+func test_events_capped_keeps_newest() -> void:
+	var inst: Installation = Installation.new_default()
+	inst.insert_typical_panel()
+	var s: String = inst.add_device("socket", Vector2(1.0, 0.0))
+	var c: String = inst.add_cable("cyky_3x2_5", "panel", s, PackedVector2Array())
+	_wire(inst, c, {"L": "panel/b16_1/out", "N": "panel/bar.N"}, {"L": s + "/L", "N": s + "/L"})
+	ctl = EditorController.new(inst)
+	for i: int in 60:  # each round: short trips the breaker, then reclose
+		ctl.tick(0.1)
+		ctl.toggle_din("b16_1")
+	assert_eq(ctl.events.size(), 50)
+	assert_near(ctl.events[0].time, 1.0, 0.05)  # events 0..9 dropped
+	assert_near(ctl.events[49].time, 5.9, 0.05)
+
+
+func test_pause_and_speed() -> void:
+	ctl = _new()
 	ctl.paused = true
 	ctl.tick(1.0)
 	assert_near(ctl.sim.time, 0.0, 1e-9)
@@ -227,6 +279,13 @@ func test_events_capped_and_pause() -> void:
 	ctl.speed = 2.0
 	ctl.tick(1.0)
 	assert_near(ctl.sim.time, 2.0, 1e-6)
-	assert_true(ctl.events.size() <= 50 and s != "")
 	ctl.open_detail("panel")
 	assert_eq(ctl.detail_device, "panel")
+
+
+func test_cable_tool_without_type_rejected() -> void:
+	ctl = _new()
+	ctl.set_tool(EditorController.Tool.CABLE)
+	ctl.click(Vector2(5.5, 4.0))
+	assert_eq(ctl.cable_from, "")
+	assert_true(ctl.message != "")
