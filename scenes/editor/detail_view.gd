@@ -3,9 +3,12 @@ extends PanelContainer
 ## (terminals, WAGOs, bars, supply) above, the DIN rail in the panel. Draws DetailController.layout()
 ## and forwards clicks to it; live state and DIN levers come from the EditorController every frame.
 
+const MeterDisplay := preload("res://scenes/editor/meter_display.gd")
 const TITLE_SIZE: int = 28
 const BUTTON_HEIGHT: int = 48
-const MENU_WIDTH: int = 270
+const MENU_WIDTH: int = 300
+const READING_REFRESH_S: float = 0.25  # the meter re-measures this often (circuit may change)
+const PROBE_R: float = 11.0
 const END_BAND: float = 64.0  # px under the wire stubs for their labels
 const END_STEP: float = 64.0  # px between wire ends of one cable
 const END_GROUP_GAP: float = 56.0  # px between cables
@@ -55,6 +58,9 @@ const COL_SCREW := Color(0.78, 0.78, 0.8)
 const COL_JACKET := Color(0.4, 0.41, 0.44)
 const COL_MESSAGE := Color(1.0, 0.66, 0.25)
 const COL_MESSAGE_BG := Color(0.24, 0.14, 0.04)
+const COL_ACTIVE := Color(0.13, 0.42, 0.85)
+const COL_PROBE_RED := Color(0.9, 0.1, 0.08)
+const COL_PROBE_BLACK := Color(0.05, 0.05, 0.06)
 
 var ctl: EditorController
 var dc: DetailController
@@ -69,6 +75,11 @@ var _message: Label
 var _message_box: PanelContainer
 var _mouse: Vector2 = Vector2(-1000, -1000)
 var _typical_button: Button = null  # disabled while the panel already has DIN devices
+var _mode_buttons: Array[Button] = []  # indexed by DetailController.DetailMode
+var _instrument_box: VBoxContainer  # shown instead of the wiring menu in instrument modes
+var _instrument_help: Label
+var _meter: MeterDisplay
+var _reading_age: float = 0.0
 
 var _layout: Dictionary = {}
 var _layout_key: String = ""
@@ -117,6 +128,26 @@ func setup(ctl_: EditorController) -> void:
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	header.add_child(_hint)
 
+	var modes: HBoxContainer = HBoxContainer.new()
+	modes.add_theme_constant_override("separation", 6)
+	col.add_child(modes)
+	var names: Array[String] = [tr("Zapojovat"), tr("Zkoušečka"), tr("Multimetr"), tr("Ohmmetr")]
+	var keys: Array[String] = ["W", "T", "V", "O"]
+	for i: int in names.size():
+		var b: Button = Button.new()
+		b.text = "%s (%s)" % [names[i], keys[i]]
+		b.custom_minimum_size = Vector2(170, BUTTON_HEIGHT)
+		b.focus_mode = Control.FOCUS_NONE
+		var active: StyleBoxFlat = StyleBoxFlat.new()
+		active.bg_color = COL_ACTIVE
+		active.set_corner_radius_all(4)
+		b.add_theme_stylebox_override("disabled", active)
+		b.add_theme_color_override("font_disabled_color", Color.WHITE)
+		var m: int = i
+		b.pressed.connect(func() -> void: set_mode(m))
+		modes.add_child(b)
+		_mode_buttons.append(b)
+
 	var body: HBoxContainer = HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 10)
@@ -130,10 +161,27 @@ func setup(ctl_: EditorController) -> void:
 	_canvas.gui_input.connect(_on_canvas_input)
 	_canvas.mouse_exited.connect(func() -> void: _mouse = Vector2(-1000, -1000))
 	body.add_child(_canvas)
+	var side: VBoxContainer = VBoxContainer.new()
+	side.custom_minimum_size = Vector2(MENU_WIDTH, 0)
+	body.add_child(side)
 	_menu = VBoxContainer.new()
-	_menu.custom_minimum_size = Vector2(MENU_WIDTH, 0)
 	_menu.add_theme_constant_override("separation", 6)
-	body.add_child(_menu)
+	side.add_child(_menu)
+	_instrument_box = VBoxContainer.new()
+	_instrument_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_instrument_box.add_theme_constant_override("separation", 10)
+	side.add_child(_instrument_box)
+	_instrument_help = Label.new()
+	_instrument_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_instrument_help.add_theme_font_size_override("font_size", 18)
+	_instrument_help.add_theme_color_override("font_color", COL_MUTED)
+	_instrument_box.add_child(_instrument_help)
+	var spacer: Control = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_instrument_box.add_child(spacer)
+	_meter = MeterDisplay.new()
+	_instrument_box.add_child(_meter)
 
 	_message_box = PanelContainer.new()
 	var mb: StyleBoxFlat = StyleBoxFlat.new()
@@ -167,6 +215,11 @@ func refresh() -> void:
 	_message_box.modulate.a = 0.0 if ctl.message.is_empty() else 1.0
 	if _typical_button != null:
 		_typical_button.disabled = not dc.can_insert_typical()
+	_reading_age += get_process_delta_time()
+	if _reading_age >= READING_REFRESH_S:
+		_reading_age = 0.0
+		dc.refresh_reading()
+	_refresh_mode()
 	_canvas.queue_redraw()
 
 
@@ -182,14 +235,82 @@ func ensure_controller() -> void:
 	if _title.text == _device:
 		_title.text = str(Catalog.device(d.type_id).get("name", _device))
 	_build_menu(d)
+	_refresh_mode()
 
 
-## Esc: first drops the selected wire end, then leaves the detail.
+## Esc: first drops the selected wire end or the probes, then leaves the detail.
 func escape() -> void:
 	if dc != null and not dc.selected_end.is_empty():
 		dc.selected_end = ""
+	elif dc != null and not dc.probe_a.is_empty():
+		dc.clear_probes()
 	else:
 		ctl.close_detail()
+
+
+## Switches between wiring and the instruments (mode bar, keys W/T/V/O).
+func set_mode(m: int) -> void:
+	if dc == null:
+		return
+	dc.set_mode(m)
+	_reading_age = 0.0
+	_refresh_mode()
+	_canvas.queue_redraw()
+
+
+func _refresh_mode() -> void:
+	var m: int = dc.mode
+	for i: int in _mode_buttons.size():
+		_mode_buttons[i].disabled = i == m
+	var wiring: bool = m == DetailController.DetailMode.WIRE
+	_menu.visible = wiring
+	_instrument_box.visible = not wiring
+	match m:
+		DetailController.DetailMode.WIRE:
+			_hint.text = tr("Klikni na konec vodiče dole, pak na svorku = zapojit. Klik na zapojený konec = odpojit.")
+		DetailController.DetailMode.TESTER:
+			_hint.text = tr("Zkoušečka: klikni na svorku nebo konec vodiče = je tam fáze?")
+		DetailController.DetailMode.VOLTMETER:
+			_hint.text = tr("Multimetr: klikni na první bod (červený hrot), pak na druhý (černý hrot).")
+		DetailController.DetailMode.OHMMETER:
+			_hint.text = tr("Ohmmetr: červený hrot, pak černý. Měř jen bez napětí.")
+	if not wiring:
+		_instrument_help.text = tr("Měření nic nezapojuje ani neodpojuje. Pravé tlačítko nebo Esc = zvednout hroty.")
+		_update_meter()
+
+
+func _update_meter() -> void:
+	var r: Dictionary = dc.reading
+	var probes: Array[Array] = []
+	if not dc.probe_a.is_empty():
+		probes.append([COL_PROBE_RED, Instruments.point_label(ctl, dc.probe_a)])
+	if not dc.probe_b.is_empty():
+		probes.append([COL_PROBE_BLACK, Instruments.point_label(ctl, dc.probe_b)])
+	var value: String = str(r.get("text", ""))
+	var ok: bool = bool(r.get("ok", true))
+	var note: String = str(r.get("note", ""))
+	var neon: int = MeterDisplay.Neon.NONE
+	var mode_name: String = ""
+	match dc.mode:
+		DetailController.DetailMode.TESTER:
+			mode_name = tr("Zkoušečka")
+			var lit: bool = not r.is_empty() and float(r["value"]) >= SimConstants.TESTER_THRESHOLD
+			neon = MeterDisplay.Neon.ON if lit else MeterDisplay.Neon.OFF
+			if r.is_empty():
+				note = tr("Klikni na bod.")
+		DetailController.DetailMode.VOLTMETER:
+			mode_name = tr("Multimetr — napětí")
+			if dc.probe_a.is_empty():
+				note = tr("Klikni na první bod (červený hrot).")
+			elif dc.probe_b.is_empty():
+				note = tr("Teď klikni na druhý bod (černý hrot).")
+		DetailController.DetailMode.OHMMETER:
+			mode_name = tr("Ohmmetr")
+			if dc.probe_a.is_empty():
+				note = tr("Klikni na první bod (červený hrot).")
+			elif dc.probe_b.is_empty():
+				note = tr("Teď klikni na druhý bod (černý hrot).")
+	_meter.show_reading(mode_name, probes, value, ok, "", [] as Array[String], note, neon)
 
 
 func _build_menu(d: PlacedDevice) -> void:
@@ -473,6 +594,7 @@ func _on_canvas_input(event: InputEvent) -> void:
 		return
 	if mb.button_index == MOUSE_BUTTON_RIGHT:
 		dc.selected_end = ""
+		dc.clear_probes()
 	elif mb.button_index == MOUSE_BUTTON_LEFT:
 		_click(mb.position)
 	else:
@@ -483,6 +605,16 @@ func _on_canvas_input(event: InputEvent) -> void:
 
 func _click(pos: Vector2) -> void:
 	var hit: Dictionary = _hit(pos)
+	if dc.mode != DetailController.DetailMode.WIRE:
+		# instruments only measure: points and ends are probed, levers still switch
+		match str(hit.get("kind", "")):
+			"lever":
+				ctl.toggle_din(hit["id"])
+			"end", "point":
+				dc.probe(hit["id"])
+		_reading_age = 0.0
+		_refresh_mode()
+		return
 	match str(hit.get("kind", "")):
 		"remove":
 			dc.remove_din(hit["id"])
@@ -501,7 +633,7 @@ func _click(pos: Vector2) -> void:
 
 func _hit(pos: Vector2) -> Dictionary:
 	for id: String in _removers:
-		if (_removers[id] as Vector2).distance_to(pos) <= 14.0:
+		if dc.mode == DetailController.DetailMode.WIRE and (_removers[id] as Vector2).distance_to(pos) <= 14.0:
 			return {"kind": "remove", "id": id}
 	for id: String in _levers:
 		if (_levers[id] as Rect2).grow(10.0).has_point(pos):
@@ -537,6 +669,7 @@ func _draw_canvas() -> void:
 	_draw_points(hov)
 	_draw_ends(hov)
 	_draw_caps(hov)
+	_draw_probes()
 	_draw_tooltip(hov)
 
 
@@ -599,7 +732,9 @@ func _draw_modules(hov: Dictionary) -> void:
 		var st: String = tr("ZAP") if closed else tr("VYP")
 		c.draw_string(font, Vector2(r.get_center().x - _text_w(font, st, 18) / 2.0, lever.end.y + 22.0), st,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 18, COL_ON if closed else COL_OFF)
-		# remove button
+		# remove button (wiring mode only)
+		if dc.mode != DetailController.DetailMode.WIRE:
+			continue
 		var rc: Vector2 = _removers[id]
 		var hot: bool = str(hov.get("kind", "")) == "remove" and hov["id"] == id
 		c.draw_circle(rc, 11.0, COL_OFF if hot else Color(0.82, 0.82, 0.84))
@@ -845,11 +980,11 @@ func _draw_tooltip(hov: Dictionary) -> void:
 	match str(hov.get("kind", "")):
 		"point":
 			var p: Dictionary = _points[hov["id"]]["p"]
-			text = _full_label(p)
-			if dc.live(hov["id"]):
-				text += "  ·  " + tr("pod napětím")
+			text = "%s  ·  %s" % [_full_label(p), _earth_text(hov["id"])]
 		"end":
 			text = _end_tooltip(hov["id"])
+			if dc.mode != DetailController.DetailMode.WIRE:
+				text = "%s  ·  %s" % [text.get_slice("  ·  ", 0).get_slice(" → ", 0), _earth_text(hov["id"])]
 		"lever":
 			text = tr("Klik = zapnout / vypnout")
 		"remove":
@@ -864,6 +999,50 @@ func _draw_tooltip(hov: Dictionary) -> void:
 	pos.y = clampf(pos.y, 4.0, c.size.y - 36.0)
 	c.draw_style_box(_box_style(Color(0.1, 0.1, 0.12, 0.95), Color(0, 0, 0, 0), 0, 4), Rect2(pos, Vector2(w, 32.0)))
 	c.draw_string(font, pos + Vector2(10.0, 23.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
+
+
+## "U proti zemi: X V" — voltage of a point against the house floor, as the tester sees it.
+func _earth_text(point_or_end: String) -> String:
+	var sol: Solution = ctl.sim.solution
+	var u: float = 0.0
+	if sol != null:
+		u = absf(sol.voltage(point_or_end) - sol.voltage(SimConstants.LOCAL_EARTH))
+	return tr("U proti zemi: %s") % Instruments.format_voltage(u)
+
+
+## Screen position of a probe tip on a probed point (left edge of its box) or end (conductor tip).
+func _probe_pos(id: String) -> Vector2:
+	if _points.has(id):
+		var r: Rect2 = _points[id]["rect"]
+		return Vector2(r.position.x - 7.0, r.get_center().y)
+	for e: Dictionary in _ends:
+		if e["id"] == id:
+			return Vector2(e["x"], e["tip"] - 14.0)
+	for cap: Dictionary in _caps:
+		if cap["id"] == id and cap.has("pos"):
+			return cap["pos"]
+	return Vector2(-1000, -1000)
+
+
+## Red and black probe tips on the probed points: ring around the box plus a tip badge.
+func _draw_probes() -> void:
+	if dc.mode == DetailController.DetailMode.WIRE:
+		return
+	var c: Control = _canvas
+	var font: Font = c.get_theme_default_font()
+	for pr: Array in [[dc.probe_a, COL_PROBE_RED, "+"], [dc.probe_b, COL_PROBE_BLACK, "−"]]:
+		var id: String = pr[0]
+		if id.is_empty():
+			continue
+		var col: Color = pr[1]
+		if _points.has(id):
+			c.draw_style_box(_box_style(Color(0, 0, 0, 0), col, 5, 10), (_points[id]["rect"] as Rect2).grow(7.0))
+		var pos: Vector2 = _probe_pos(id)
+		c.draw_circle(pos, PROBE_R + 2.0, Color.WHITE)
+		c.draw_circle(pos, PROBE_R, col)
+		var mark: String = pr[2]
+		var mw: float = _text_w(font, mark, 20)
+		c.draw_string(font, pos + Vector2(-mw / 2.0, 7.0), mark, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.WHITE)
 
 
 func _end_tooltip(end_id: String) -> String:

@@ -11,6 +11,14 @@ const UI_FONT_SIZE: int = 22
 const GAP: int = 8
 const DEMO_TICKS: int = 5
 const DEMO_TICK_DT: float = 0.1
+const SHOCK_ALPHA: float = 0.5
+const SHOCK_FADE_S: float = 0.3
+const DETAIL_MODE_KEYS: Dictionary = {
+	KEY_W: DetailController.DetailMode.WIRE,
+	KEY_T: DetailController.DetailMode.TESTER,
+	KEY_V: DetailController.DetailMode.VOLTMETER,
+	KEY_O: DetailController.DetailMode.OHMMETER,
+}
 
 var ctl: EditorController
 var plan: PlanView
@@ -19,6 +27,8 @@ var inspector: Inspector
 var bottom: BottomBar
 var detail: DetailView
 var middle: HBoxContainer
+var shock_flash: ColorRect
+var _shock_tween: Tween = null
 
 
 func _ready() -> void:
@@ -39,6 +49,12 @@ func _ready() -> void:
 			_build_acceptance()
 		elif shot_name == "editor_cable_hint":
 			_build_cable_hint()
+		elif shot_name == "detail_multimeter":
+			_build_detail_multimeter()
+		elif shot_name == "plan_clamp":
+			_build_plan_clamp()
+		elif shot_name == "diagnose":
+			_build_diagnose()
 		_take_screenshot_and_quit(shot_name)
 
 
@@ -86,6 +102,13 @@ func _build_ui() -> void:
 	bottom = BottomBar.new()
 	bottom.setup(ctl)
 	root.add_child(bottom)
+
+	# electric shock: the whole window flashes red and fades out; never blocks the mouse
+	shock_flash = ColorRect.new()
+	shock_flash.color = Color(1.0, 0.0, 0.0, 0.0)
+	shock_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shock_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(shock_flash)
 	_refresh()
 
 
@@ -95,12 +118,23 @@ func _process(delta: float) -> void:
 
 
 func _refresh() -> void:
+	if ctl.last_shock != null:
+		_flash_shock()
+		ctl.clear_shock()
 	detail.refresh()
 	middle.visible = not detail.visible
 	toolbar.refresh()
 	inspector.refresh()
 	bottom.refresh()
 	plan.queue_redraw()
+
+
+func _flash_shock() -> void:
+	if _shock_tween != null:
+		_shock_tween.kill()
+	shock_flash.color.a = SHOCK_ALPHA
+	_shock_tween = create_tween()
+	_shock_tween.tween_property(shock_flash, "color:a", 0.0, SHOCK_FADE_S)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -122,11 +156,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not k.pressed:
 		return
 	if detail.visible:
-		# in the detail only Esc applies; plan shortcuts (Del, tool keys) must not act behind it
+		# in the detail only Esc and the mode keys apply; plan shortcuts must not act behind it
 		if k.keycode == KEY_ESCAPE:
 			detail.escape()
-			get_viewport().set_input_as_handled()
-			_refresh()
+		elif DETAIL_MODE_KEYS.has(k.keycode):
+			detail.set_mode(DETAIL_MODE_KEYS[k.keycode])
+		else:
+			return
+		get_viewport().set_input_as_handled()
+		_refresh()
 		return
 	match k.keycode:
 		KEY_ESCAPE:
@@ -186,18 +224,7 @@ func _build_demo() -> void:
 ## Acceptance installation built through the controllers (AcceptanceBuilder): three-way hallway
 ## light switched on, kettle and heater running in the kitchen.
 func _build_acceptance() -> void:
-	var ids: Dictionary = AcceptanceBuilder.new(ctl).build_all()
-	if not ids["ok"]:
-		push_error("acceptance build: " + ctl.message)
-	ctl.set_appliance(ids["k1"], "kettle")
-	ctl.set_appliance(ids["k2"], "heater")
-	ctl.tick(DEMO_TICK_DT)
-	if not ctl.device_state(ids["light"])["lit"]:
-		ctl.toggle_switch(ids["s1"])
-	ctl.set_tool(EditorTool.Tool.HAND)
-	ctl.selected = ids["k1"]
-	for i: int in DEMO_TICKS:
-		ctl.tick(DEMO_TICK_DT)
+	ctl.selected = _acceptance_ids()["k1"]
 	_refresh()
 
 
@@ -285,9 +312,12 @@ func _build_detail_panel() -> void:
 	detail.refresh()
 	var dc: DetailController = detail.dc
 	dc.insert_typical()
+	var builder: AcceptanceBuilder = AcceptanceBuilder.new(ctl)
+	builder.main_switch(false)  # wiring a live panel would mean a shock
 	_demo_click(dc, c + ".L/a", "panel/b16_1/out")
 	_demo_click(dc, c + ".N/a", "panel/bar.N")
 	_demo_click(dc, c + ".PE/a", "panel/bar.PE")
+	builder.main_switch(true)
 	ctl.set_appliance(z, "kettle")
 	dc.add_jumper(Catalog.COLOR_L)
 	var loose: String = ""
@@ -313,6 +343,56 @@ func _demo_ticks() -> void:
 	for i: int in DEMO_TICKS:
 		ctl.tick(DEMO_TICK_DT)
 	_refresh()
+
+
+## Acceptance installation, kitchen socket k1 opened in the detail with the multimeter on L and N.
+func _build_detail_multimeter() -> void:
+	var ids: Dictionary = _acceptance_ids(false)
+	ctl.open_detail(ids["k1"])
+	detail.refresh()
+	detail.set_mode(DetailController.DetailMode.VOLTMETER)
+	detail.dc.probe(ids["k1"] + "/L")
+	detail.dc.probe(ids["k1"] + "/N")
+	_refresh()
+
+
+## Acceptance installation, kettle and heater on, clamp meter around the kitchen feed cable.
+func _build_plan_clamp() -> void:
+	_acceptance_ids()
+	ctl.set_tool(EditorTool.Tool.CLAMP)
+	ctl.click(Vector2(3.2, 2.0))  # on the kitchen feed (AcceptanceBuilder.KITCHEN_FEED_PATH)
+	if ctl.reading.is_empty():
+		push_error("plan_clamp: no cable under the clamp")
+	_refresh()
+
+
+## Acceptance installation with B10 switched off: light inspector with the diagnosis shown.
+func _build_diagnose() -> void:
+	var ids: Dictionary = _acceptance_ids()
+	ctl.toggle_din("b10_1")
+	for i: int in DEMO_TICKS:
+		ctl.tick(DEMO_TICK_DT)
+	ctl.selected = ids["light"]
+	_refresh()
+	inspector.diagnose()
+	_refresh()
+
+
+## Acceptance build with the hallway light on and (with `appliances`) kettle and heater running.
+func _acceptance_ids(appliances: bool = true) -> Dictionary:
+	var ids: Dictionary = AcceptanceBuilder.new(ctl).build_all()
+	if not ids["ok"]:
+		push_error("acceptance build: " + ctl.message)
+	if appliances:
+		ctl.set_appliance(ids["k1"], "kettle")
+		ctl.set_appliance(ids["k2"], "heater")
+	ctl.tick(DEMO_TICK_DT)
+	if not ctl.device_state(ids["light"])["lit"]:
+		ctl.toggle_switch(ids["s1"])
+	ctl.set_tool(EditorTool.Tool.HAND)
+	for i: int in DEMO_TICKS:
+		ctl.tick(DEMO_TICK_DT)
+	return ids
 
 
 func _take_screenshot_and_quit(shot_name: String) -> void:

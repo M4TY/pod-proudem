@@ -6,12 +6,18 @@ const BUTTON_HEIGHT: int = 48
 const COL_MUTED := Color(0.68, 0.7, 0.74)
 const COL_ON := Color(0.45, 0.9, 0.5)
 const COL_OFF := Color(1.0, 0.6, 0.35)
+const COL_WORKS := Color(0.45, 0.9, 0.5)
+const COL_FAULT := Color(1.0, 0.62, 0.25)
+const VERDICT_SIZE: int = 24
+const REASON_SIZE: int = 20
 
 var ctl: EditorController
 var _content: VBoxContainer
 var _price: Label
 var _built_key: String = "?"
 var _live: Array[Dictionary] = []  # {node: Control, fn: Callable} refreshed every frame
+var _diag_box: VBoxContainer = null  # "Proč to nefunguje?" results of the selected light/socket
+var _diag_for: String = ""  # device whose diagnosis is shown ("" = none)
 
 
 func setup(ctl_: EditorController) -> void:
@@ -43,7 +49,10 @@ func _rebuild() -> void:
 	for ch: Node in _content.get_children():
 		ch.queue_free()
 	_live.clear()
+	_diag_box = null
 	var sel: String = ctl.selected
+	if sel != _diag_for:
+		_diag_for = ""  # results stay only while the same device is selected
 	if ctl.inst.devices.has(sel):
 		_build_device(ctl.inst.devices[sel])
 	elif ctl.inst.cables.has(sel):
@@ -103,10 +112,55 @@ func _build_device(d: PlacedDevice) -> void:
 				_set_color(btn, "font_hover_color", COL_ON if on else COL_OFF)})
 	if d.type_id.begins_with("switch"):
 		_hint(tr("Klikni Rukou na vypínač = přepnout."))
+	if d.type_id == "light" or d.type_id == "socket":
+		var why: Button = _button(tr("Proč to nefunguje?"))
+		why.pressed.connect(diagnose)
+		_diag_box = VBoxContainer.new()
+		_diag_box.add_theme_constant_override("separation", 4)
+		_content.add_child(_diag_box)
+		if _diag_for == id:
+			_fill_diagnosis()
 	if d.type_id in ["junction_box", "socket", "light", "panel"] or d.type_id.begins_with("switch"):
 		var b: Button = _button(tr("Otevřít detail"))
 		b.pressed.connect(func() -> void: ctl.open_detail(id))
 		_hint(tr("(nebo dvojklik na prvek)"))
+
+
+## Runs Diagnostics.explain on the selected light/socket and shows the sentences (pressing the
+## button again measures afresh).
+func diagnose() -> void:
+	refresh()
+	if _diag_box == null:
+		return
+	_diag_for = ctl.selected
+	_fill_diagnosis()
+
+
+func _fill_diagnosis() -> void:
+	for ch: Node in _diag_box.get_children():
+		ch.queue_free()
+	var lines: Array[String] = Diagnostics.explain(ctl, _diag_for)
+	if lines.is_empty():
+		return
+	var works: bool = lines[0] == tr("Funguje.")
+	var col: Color = COL_WORKS if works else COL_FAULT
+	var verdict: Label = _wrapped(lines[0], VERDICT_SIZE, col)
+	var bold: FontVariation = FontVariation.new()
+	bold.base_font = get_theme_default_font()
+	bold.variation_embolden = 0.9
+	verdict.add_theme_font_override("font", bold)
+	for i: int in range(1, lines.size()):
+		_wrapped("•  " + lines[i], REASON_SIZE, col)
+
+
+func _wrapped(text: String, fs: int, col: Color) -> Label:
+	var l: Label = Label.new()
+	l.text = text
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("font_size", fs)
+	l.add_theme_color_override("font_color", col)
+	_diag_box.add_child(l)
+	return l
 
 
 func _appliance_picker(d: PlacedDevice) -> void:

@@ -2,6 +2,7 @@ extends Control
 ## Floor plan view: draws walls, devices, cables (in state colours) and tool previews,
 ## forwards clicks to the EditorController. Holds its own zoom/pan transform.
 
+const MeterDisplay := preload("res://scenes/editor/meter_display.gd")
 const PX_PER_M: float = 120.0
 const ZOOM_MIN: float = 0.5
 const ZOOM_MAX: float = 4.0
@@ -43,6 +44,11 @@ const BANNER_MARGIN: float = 12.0  # px
 const BANNER_PAD: float = 12.0  # px
 const COL_BANNER := Color(1.0, 0.93, 0.6, 0.97)
 const COL_BANNER_BORDER := Color(0.85, 0.5, 0.0)
+const COL_CLAMP := Color(1.0, 0.82, 0.1)
+const COL_TIP_BG := Color(0.1, 0.1, 0.12, 0.92)
+const TIP_SIZE: int = 18
+const METER_MARGIN: float = 12.0  # px
+const READING_REFRESH_S: float = 0.25  # the clamp meter re-measures this often
 const STATE_COLORS: Array[Color] = [
 	Color(0.55, 0.56, 0.58),  # DEAD
 	Color(0.08, 0.68, 0.2),  # LIVE
@@ -66,6 +72,9 @@ var _info_revision: int = -1
 var _pending_click: Vector2 = Vector2.ZERO  # world point of a deferred Ruka click
 var _pending_at: int = -1  # msec of the deferred click, -1 = none
 var _last_press: Vector2 = Vector2(-1000, -1000)  # screen position of the last left press
+var _legend_rect: Rect2 = Rect2()
+var _meter: MeterDisplay
+var _reading_age: float = 0.0
 
 
 func setup(ctl_: EditorController) -> void:
@@ -77,6 +86,9 @@ func setup(ctl_: EditorController) -> void:
 	mouse_exited.connect(func() -> void: _mouse_inside = false)
 	mouse_entered.connect(func() -> void: _mouse_inside = true)
 	resized.connect(_on_resized)
+	_meter = MeterDisplay.new()
+	_meter.visible = false
+	add_child(_meter)
 
 
 ## Keeps the plan fitted to the view until the player zooms or pans.
@@ -201,11 +213,42 @@ func _toggles_on_click(w: Vector2) -> bool:
 	return d.type_id.begins_with("switch") or (d.type_id == "socket" and not d.appliance.is_empty())
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _pending_at >= 0 and Time.get_ticks_msec() - _pending_at >= HAND_CLICK_DELAY_MS:
 		_pending_at = -1
 		ctl.click(_pending_click)
 		queue_redraw()
+	_reading_age += delta
+	if _reading_age >= READING_REFRESH_S:
+		_reading_age = 0.0
+		ctl.refresh_clamp()
+	refresh_meter()
+
+
+## Clamp meter display, bottom-left of the plan next to the cable legend (only with the Kleště tool).
+func refresh_meter() -> void:
+	_meter.visible = ctl.tool == EditorTool.Tool.CLAMP
+	if not _meter.visible:
+		return
+	var r: Dictionary = ctl.reading
+	var probes: Array[Array] = []
+	var lines: Array[String] = []
+	var note: String = tr("Klikni kleštěmi na kabel.")
+	var caption: String = ""
+	if not r.is_empty():
+		var c: Cable = ctl.inst.cables.get(ctl.clamp_target)
+		if c != null and not c.wire_ids.is_empty():
+			probes.append([COL_CLAMP, CircuitBuilder.display_name(ctl.inst, c.wire_ids[0])])
+		caption = tr("Kleště na L + N:")
+		var cores: Array = (r.get("cores", []) as Array).duplicate()
+		cores.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return _core_rank(x["name"]) < _core_rank(y["name"]))
+		for core: Dictionary in cores:
+			lines.append("%s: %s" % [core["name"], Instruments.format_current(float(core["current"]))])
+		note = str(r["note"])
+	_meter.show_reading(tr("Kleště"), probes, str(r.get("text", "")), bool(r.get("ok", true)), caption, lines, note,
+		MeterDisplay.Neon.NONE)
+	var x: float = (_legend_rect.end.x if _legend_rect.size.x > 0.0 else 0.0) + METER_MARGIN
+	_meter.position = Vector2(x, size.y - _meter.size.y - METER_MARGIN)
 
 
 ## Forget held keys/buttons when the window loses focus (the release would never arrive).
@@ -239,6 +282,35 @@ func _draw() -> void:
 	_draw_place_preview(hov)
 	_draw_legend()
 	_draw_empty_panel_banner()
+	_draw_cable_tip(hov)
+
+
+## Breakdown order on the clamp display: L, N, other cores, PE last.
+static func _core_rank(name: String) -> int:
+	match name:
+		"L":
+			return 0
+		"N":
+			return 1
+		"PE":
+			return 3
+	return 2
+
+
+## Small label near the cursor over a cable: largest current and voltage against earth.
+func _draw_cable_tip(hov: Dictionary) -> void:
+	if str(hov.get("kind", "")) != "cable":
+		return
+	var text: String = ctl.cable_hover_text(str(hov["cable"]))
+	if text.is_empty():
+		return
+	var font: Font = get_theme_default_font()
+	var w: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, TIP_SIZE).x + 20.0
+	var pos: Vector2 = _mouse + Vector2(18.0, -40.0)
+	pos.x = clampf(pos.x, 4.0, size.x - w - 4.0)
+	pos.y = clampf(pos.y, 4.0, size.y - 36.0)
+	draw_rect(Rect2(pos, Vector2(w, 32.0)), COL_TIP_BG)
+	draw_string(font, pos + Vector2(10.0, 23.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, TIP_SIZE, Color.WHITE)
 
 
 func _draw_rooms() -> void:
@@ -579,6 +651,7 @@ func _draw_legend() -> void:
 		w = maxf(w, font.get_string_size(str(it[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
 	var title: String = tr("Kabely:")
 	var box: Rect2 = Rect2(Vector2(12.0, size.y - 12.0 - line_h * (items.size() + 1) - 12.0), Vector2(w + 64.0, line_h * (items.size() + 1) + 12.0))
+	_legend_rect = box
 	draw_rect(box, Color(1, 1, 1, 0.85))
 	draw_rect(box, Color(0, 0, 0, 0.25), false, 1.0)
 	var y: float = box.position.y + 6.0 + line_h * 0.75

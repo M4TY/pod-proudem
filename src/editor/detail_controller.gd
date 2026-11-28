@@ -9,9 +9,16 @@ const END_Y: float = 0.9
 const END_STEP: float = 0.06
 const END_GROUP_GAP: float = 0.03
 
+## WIRE connects conductors; the instrument modes only measure and never change the wiring.
+enum DetailMode { WIRE, TESTER, VOLTMETER, OHMMETER }
+
 var ctl: EditorController
 var device_id: String = ""
 var selected_end: String = ""
+var mode: int = DetailMode.WIRE
+var probe_a: String = ""  # red probe (the only one for the tester)
+var probe_b: String = ""  # black probe
+var reading: Dictionary = {}  # last Instruments result, {} = nothing measured yet
 
 
 func _init(ctl_: EditorController, device_id_: String) -> void:
@@ -231,6 +238,56 @@ func _shock_note(live_targets: Array[String]) -> String:
 		ctl.last_shock = shock
 		return EventText.describe(shock, ctl.inst, batch)
 	return ""
+
+
+# ---- instruments ----
+
+## Switches the detail mode; probes, reading and a selected wire end are dropped.
+func set_mode(m: int) -> void:
+	mode = m
+	selected_end = ""
+	clear_probes()
+
+
+func clear_probes() -> void:
+	probe_a = ""
+	probe_b = ""
+	reading = {}
+
+
+## Touches a point or conductor end with the instrument of the current mode. The tester measures
+## at once; the voltmeter and ohmmeter take the red probe first, the black one second, and a
+## third click starts a new measurement. Never changes the wiring.
+func probe(point_or_end: String) -> void:
+	match mode:
+		DetailMode.TESTER:
+			probe_a = point_or_end
+			probe_b = ""
+		DetailMode.VOLTMETER, DetailMode.OHMMETER:
+			if probe_a.is_empty() or not probe_b.is_empty():
+				probe_a = point_or_end
+				probe_b = ""
+			else:
+				probe_b = point_or_end
+		_:
+			return
+	refresh_reading()
+
+
+## Measures again on the current probes (the circuit may have changed since).
+func refresh_reading() -> void:
+	reading = {}
+	if probe_a.is_empty():
+		return
+	match mode:
+		DetailMode.TESTER:
+			reading = Instruments.tester(ctl, probe_a)
+		DetailMode.VOLTMETER:
+			if not probe_b.is_empty():
+				reading = Instruments.voltmeter(ctl, probe_a, probe_b)
+		DetailMode.OHMMETER:
+			if not probe_b.is_empty():
+				reading = Instruments.ohmmeter(ctl, probe_a, probe_b)
 
 
 # ---- equipment ----

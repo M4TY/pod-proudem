@@ -18,6 +18,8 @@ var last_shock: SimEvent = null  # latest electric shock (null = none); the UI f
 var cable_draft: PackedVector2Array = PackedVector2Array()
 var cable_from: String = ""
 var detail_device: String = ""
+var clamp_target: String = ""  # cable last clamped with the Kleště tool
+var reading: Dictionary = {}  # Instruments.clamp_cable result of clamp_target, {} = none
 var speed: float = 1.0
 var paused: bool = false
 
@@ -45,6 +47,8 @@ func set_tool(t: int, type_id: String = "") -> void:
 func cancel() -> void:
 	cable_draft = PackedVector2Array()
 	cable_from = ""
+	clamp_target = ""
+	reading = {}
 
 
 func open_detail(device_id: String) -> void:
@@ -142,6 +146,8 @@ func click(p: Vector2) -> void:
 			_click_cable(p)
 		EditorTool.Tool.DELETE:
 			_click_delete(p)
+		EditorTool.Tool.CLAMP:
+			_click_clamp(p)
 
 
 func _click_hand(p: Vector2) -> void:
@@ -209,6 +215,26 @@ func _click_cable(p: Vector2) -> void:
 	message = tr("Kabel položen. Teď zapoj žíly v detailu obou konců (dvojklik na prvek).")
 	selected = cid
 	cancel()
+
+
+## Clamp meter around the clicked cable (L + N together, cores listed one by one).
+func _click_clamp(p: Vector2) -> void:
+	clamp_target = cable_at(p)
+	if clamp_target.is_empty():
+		reading = {}
+		message = tr("Klikni kleštěmi na kabel.")
+		return
+	message = ""
+	selected = clamp_target
+	reading = Instruments.clamp_cable(self, clamp_target)
+
+
+## Measures the clamped cable again (the circuit may have changed since).
+func refresh_clamp() -> void:
+	if not clamp_target.is_empty():
+		reading = Instruments.clamp_cable(self, clamp_target) if inst.cables.has(clamp_target) else {}
+		if reading.is_empty():
+			clamp_target = ""
 
 
 func _click_delete(p: Vector2) -> void:
@@ -353,6 +379,25 @@ func cable_state(cable_id: String) -> int:
 	if warm:
 		return CableState.WARM
 	return CableState.LIVE if live else CableState.DEAD
+
+
+## Hover text over a cable in the plan: the largest core current and the highest voltage of a core
+## against the house floor (LOCAL_EARTH). "" for an unknown cable.
+func cable_hover_text(cable_id: String) -> String:
+	var c: Cable = inst.cables.get(cable_id)
+	var sol: Solution = sim.solution
+	if c == null or sol == null:
+		return ""
+	var cur: float = 0.0
+	var u: float = 0.0
+	var earth: float = sol.voltage(SimConstants.LOCAL_EARTH)
+	for wid: String in c.wire_ids:
+		var w: Conductor = sim.circuit.get_element(wid) as Conductor
+		if w != null:
+			cur = maxf(cur, absf(w.current))
+		for side: String in ["/a", "/b"]:
+			u = maxf(u, absf(sol.voltage(wid + side) - earth))
+	return tr("max. proud %s · napětí %s") % [Instruments.format_current(cur), Instruments.format_voltage(u)]
 
 
 ## How many cores of a cable are connected at each end: {from_connected, from_total, to_connected, to_total}.

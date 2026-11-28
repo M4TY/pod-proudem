@@ -36,7 +36,12 @@ func setup(ctl_: EditorController) -> void:
 	_add(box, tr("CYKY 3×2,5"), EditorTool.Tool.CABLE, "cyky_3x2_5", "cable3")
 	_add(box, tr("CYKY 4×1,5"), EditorTool.Tool.CABLE, "cyky_4x1_5", "cable4")
 	box.add_child(HSeparator.new())
-	_add(box, tr("Smazat"), EditorTool.Tool.DELETE, "", "delete")
+	# clamp meter and delete share the last row so both stay visible without scrolling
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	box.add_child(row)
+	_add(row, tr("Kleště"), EditorTool.Tool.CLAMP, "", "clamp", true)
+	_add(row, tr("Smazat"), EditorTool.Tool.DELETE, "", "delete", true)
 
 
 func _section(box: VBoxContainer, text: String) -> void:
@@ -46,9 +51,13 @@ func _section(box: VBoxContainer, text: String) -> void:
 	box.add_child(l)
 
 
-func _add(box: VBoxContainer, text: String, t: int, type_id: String, icon: String) -> void:
+## compact: half-width button sharing a row (smaller icon gap and font).
+func _add(box: BoxContainer, text: String, t: int, type_id: String, icon: String, compact: bool = false) -> void:
 	var b: Button = Button.new()
 	b.text = text
+	if compact:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 20)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)
 	b.focus_mode = Control.FOCUS_NONE
@@ -60,7 +69,9 @@ func _add(box: VBoxContainer, text: String, t: int, type_id: String, icon: Strin
 	for st: String in ["normal", "hover", "pressed", "disabled", "focus"]:
 		var sb: StyleBox = b.get_theme_stylebox(st).duplicate() if st != "disabled" else active
 		if sb is StyleBoxFlat:
-			(sb as StyleBoxFlat).content_margin_left = ICON_W + 10.0
+			(sb as StyleBoxFlat).content_margin_left = ICON_W + (0.0 if compact else 10.0)
+			if compact:
+				(sb as StyleBoxFlat).content_margin_right = 4.0
 		b.add_theme_stylebox_override(st, sb)
 	b.add_theme_color_override("font_disabled_color", Color.WHITE)
 	var index: int = _entries.size()
@@ -94,6 +105,8 @@ func _draw_icon(ic: Control, icon: String) -> void:
 		"delete":
 			ic.draw_line(c + Vector2(-10, -10), c + Vector2(10, 10), Color(1.0, 0.35, 0.3), 4.0, true)
 			ic.draw_line(c + Vector2(-10, 10), c + Vector2(10, -10), Color(1.0, 0.35, 0.3), 4.0, true)
+		"clamp":
+			draw_clamp_icon(ic, c, 1.0)
 		"cable3", "cable4":
 			var cores: Array[Color] = [Catalog.COLOR_PE, Catalog.COLOR_L, Catalog.COLOR_N]
 			if icon == "cable4":
@@ -103,6 +116,15 @@ func _draw_icon(ic: Control, icon: String) -> void:
 				ic.draw_line(Vector2(4, y0 + i * 5.0), Vector2(ic.size.x - 4, y0 + i * 5.0), cores[i], 4.0)
 		_:
 			PlanView.draw_marker(ic, icon, c, 13.0, false, 1.0)
+
+
+## Clamp meter: an open jaw ring on top of a yellow body.
+static func draw_clamp_icon(ci: CanvasItem, c: Vector2, k: float) -> void:
+	ci.draw_arc(c + Vector2(0, -5) * k, 9.0 * k, deg_to_rad(-60), deg_to_rad(240), 20, Color(0.2, 0.2, 0.22), 6.0 * k, true)
+	ci.draw_arc(c + Vector2(0, -5) * k, 9.0 * k, deg_to_rad(-60), deg_to_rad(240), 20, Color(1.0, 0.82, 0.1), 3.0 * k, true)
+	ci.draw_rect(Rect2(c + Vector2(-6, 4) * k, Vector2(12, 12) * k), Color(1.0, 0.82, 0.1))
+	ci.draw_rect(Rect2(c + Vector2(-6, 4) * k, Vector2(12, 12) * k), Color(0.2, 0.2, 0.22), false, 2.0 * k)
+	ci.draw_rect(Rect2(c + Vector2(-3, 7) * k, Vector2(6, 4) * k), Color(0.13, 0.2, 0.15))
 
 
 func select(index: int) -> void:
