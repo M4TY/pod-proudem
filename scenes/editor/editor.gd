@@ -35,6 +35,8 @@ func _ready() -> void:
 			_build_detail_box()
 		elif shot_name == "detail_panel":
 			_build_detail_panel()
+		elif shot_name == "editor_acceptance":
+			_build_acceptance()
 		_take_screenshot_and_quit(shot_name)
 
 
@@ -174,6 +176,24 @@ func _build_demo() -> void:
 	ctl.toggle_switch(sw)
 	ctl.set_tool(EditorTool.Tool.HAND)
 	ctl.selected = z1
+	for i: int in DEMO_TICKS:
+		ctl.tick(DEMO_TICK_DT)
+	_refresh()
+
+
+## Acceptance installation built through the controllers (AcceptanceBuilder): three-way hallway
+## light switched on, kettle and heater running in the kitchen.
+func _build_acceptance() -> void:
+	var ids: Dictionary = AcceptanceBuilder.new(ctl).build_all()
+	if not ids["ok"]:
+		push_error("acceptance build: " + ctl.message)
+	ctl.set_appliance(ids["k1"], "kettle")
+	ctl.set_appliance(ids["k2"], "heater")
+	ctl.tick(DEMO_TICK_DT)
+	if not ctl.device_state(ids["light"])["lit"]:
+		ctl.toggle_switch(ids["s1"])
+	ctl.set_tool(EditorTool.Tool.HAND)
+	ctl.selected = ids["k1"]
 	for i: int in DEMO_TICKS:
 		ctl.tick(DEMO_TICK_DT)
 	_refresh()
