@@ -1,0 +1,338 @@
+class_name EditorController
+extends RefCounted
+## Pure-logic editor: tools, hit testing, rebuild + simulation tick, cable/device state.
+## UI scenes only draw and forward input to this controller.
+
+const Tool: Dictionary = EditorTool.Tool
+enum CableState { DEAD, LIVE, WARM, OVER }
+
+var inst: Installation
+var sim: Simulator
+var tool: int = EditorTool.Tool.HAND
+var place_type: String = ""
+var cable_type: String = ""
+var selected: String = ""
+var events: Array[SimEvent] = []
+var message: String = ""
+var cable_draft: PackedVector2Array = PackedVector2Array()
+var cable_from: String = ""
+var detail_device: String = ""
+var speed: float = 1.0
+var paused: bool = false
+
+var _built_revision: int = -1
+var _wall_cache: Dictionary = {}  # device type -> bool (wall-mounted)
+
+
+func _init(inst_: Installation) -> void:
+	inst = inst_
+	sim = Simulator.new(CircuitBuilder.build(inst))
+	_built_revision = inst.revision
+
+
+func set_tool(t: int, type_id: String = "") -> void:
+	cancel()
+	tool = t
+	if t == EditorTool.Tool.PLACE:
+		place_type = type_id
+	elif t == EditorTool.Tool.CABLE:
+		cable_type = type_id
+	message = ""
+
+
+func cancel() -> void:
+	cable_draft = PackedVector2Array()
+	cable_from = ""
+
+
+func open_detail(device_id: String) -> void:
+	detail_device = device_id if inst.devices.has(device_id) else ""
+
+
+# ---- hit testing ----
+
+func device_at(p: Vector2) -> String:
+	var best: String = ""
+	var best_d: float = SimConstants.DEVICE_HIT_RADIUS
+	for id: String in inst.devices:
+		var d: float = (inst.devices[id] as PlacedDevice).position.distance_to(p)
+		if d <= best_d:
+			best_d = d
+			best = id
+	return best
+
+
+func cable_at(p: Vector2) -> String:
+	var best: String = ""
+	var best_d: float = SimConstants.CABLE_HIT_RADIUS
+	for cid: String in inst.cables:
+		var c: Cable = inst.cables[cid]
+		var pts: PackedVector2Array = _polyline(c)
+		for i: int in range(1, pts.size()):
+			var d: float = Geometry2D.get_closest_point_to_segment(p, pts[i - 1], pts[i]).distance_to(p)
+			if d <= best_d:
+				best_d = d
+				best = cid
+	return best
+
+
+func _polyline(c: Cable) -> PackedVector2Array:
+	var pts: PackedVector2Array = PackedVector2Array([(inst.devices[c.from_device] as PlacedDevice).position])
+	pts.append_array(c.path)
+	pts.append((inst.devices[c.to_device] as PlacedDevice).position)
+	return pts
+
+
+func _is_wall_mounted(type_id: String) -> bool:
+	if not _wall_cache.has(type_id):
+		var spec: Dictionary = Catalog.device(type_id)
+		_wall_cache[type_id] = bool(spec.get("wall", true)) if not spec.is_empty() else true
+	return _wall_cache[type_id]
+
+
+func _grid(p: Vector2) -> Vector2:
+	return (p / Catalog.GRID).round() * Catalog.GRID
+
+
+# ---- preview and input ----
+
+func hover(p: Vector2) -> Dictionary:
+	match tool:
+		EditorTool.Tool.PLACE:
+			if place_type.is_empty() or place_type == Installation.PANEL_ID:
+				return {"ok": false, "point": p, "kind": ""}
+			var wall: bool = _is_wall_mounted(place_type)
+			var snap: Dictionary = inst.plan.snap_to_wall(p) if wall else inst.plan.snap_to_ceiling(p)
+			return {"ok": snap["ok"], "point": snap["point"], "kind": "wall" if wall else "ceiling"}
+		EditorTool.Tool.CABLE:
+			var dev: String = device_at(p)
+			if dev != "":
+				return {"ok": true, "point": (inst.devices[dev] as PlacedDevice).position, "kind": "device", "device": dev}
+			return {"ok": not cable_from.is_empty(), "point": _grid(p), "kind": "grid"}
+		_:
+			var dev: String = device_at(p)
+			if dev != "":
+				return {"ok": true, "point": (inst.devices[dev] as PlacedDevice).position, "kind": "device", "device": dev}
+			var cab: String = cable_at(p)
+			if cab != "":
+				return {"ok": true, "point": p, "kind": "cable", "cable": cab}
+			return {"ok": false, "point": p, "kind": ""}
+
+
+func click(p: Vector2) -> void:
+	match tool:
+		EditorTool.Tool.HAND:
+			_click_hand(p)
+		EditorTool.Tool.PLACE:
+			_click_place(p)
+		EditorTool.Tool.CABLE:
+			_click_cable(p)
+		EditorTool.Tool.DELETE:
+			_click_delete(p)
+
+
+func _click_hand(p: Vector2) -> void:
+	message = ""
+	var dev: String = device_at(p)
+	if dev == "":
+		selected = cable_at(p)
+		return
+	selected = dev
+	var d: PlacedDevice = inst.devices[dev]
+	if d.type_id.begins_with("switch"):
+		toggle_switch(dev, 0)
+	elif d.type_id == "socket" and not d.appliance.is_empty():
+		_sync()
+		var load_el: Load = sim.circuit.get_element(dev + CircuitBuilder.APPLIANCE_ELEMENT_SUFFIX) as Load
+		if load_el != null:
+			load_el.on = not load_el.on
+
+
+func _click_place(p: Vector2) -> void:
+	if place_type.is_empty():
+		message = tr("Nejdřív vyberte, co chcete položit.")
+		return
+	var h: Dictionary = hover(p)
+	if not h["ok"]:
+		message = tr("Sem nelze položit — prvek musí být na zdi.") if h["kind"] == "wall" \
+			else tr("Sem nelze položit — světlo musí být uvnitř místnosti.")
+		return
+	var id: String = inst.add_device(place_type, h["point"])
+	if id == "":
+		message = tr("Tento prvek nelze položit.")
+		return
+	message = ""
+	selected = id
+
+
+func _click_cable(p: Vector2) -> void:
+	var dev: String = device_at(p)
+	if cable_from.is_empty():
+		if dev == "":
+			message = tr("Kabel musí začít u prvku.")
+			return
+		cable_from = dev
+		cable_draft = PackedVector2Array()
+		message = ""
+		return
+	if dev == "":
+		cable_draft.append(_grid(p))
+		message = ""
+		return
+	if dev == cable_from and cable_draft.is_empty():
+		message = tr("Kabel musí vést do jiného prvku.")
+		return
+	var cid: String = inst.add_cable(cable_type, cable_from, dev, cable_draft)
+	if cid == "":
+		message = tr("Nejdřív vyberte typ kabelu.")
+		return
+	message = ""
+	selected = cid
+	cancel()
+
+
+func _click_delete(p: Vector2) -> void:
+	var dev: String = device_at(p)
+	if dev != "":
+		if dev == Installation.PANEL_ID:
+			message = tr("Rozvodnici nelze smazat.")
+			return
+		inst.remove_device(dev)
+		if detail_device == dev:
+			detail_device = ""
+		if selected == dev:
+			selected = ""
+		message = ""
+		return
+	var cab: String = cable_at(p)
+	if cab != "":
+		inst.remove_cable(cab)
+		if selected == cab:
+			selected = ""
+		message = ""
+		return
+	message = tr("Tady není co smazat.")
+
+
+## Plugs an appliance ("" = unplug) into a socket.
+func set_appliance(device_id: String, appliance: String) -> void:
+	var d: PlacedDevice = inst.devices.get(device_id)
+	if d == null or d.type_id != "socket" or (appliance != "" and Catalog.appliance(appliance).is_empty()):
+		message = tr("Sem spotřebič zapojit nejde.")
+		return
+	d.appliance = appliance
+	inst.revision += 1
+	message = ""
+
+
+# ---- simulation ----
+
+func _sync() -> void:
+	if inst.revision != _built_revision:
+		sim.replace_circuit(CircuitBuilder.build(inst))
+		_built_revision = inst.revision
+
+
+func tick(real_dt: float) -> void:
+	_sync()
+	var evs: Array[SimEvent] = sim.step(0.0 if paused else real_dt * speed)
+	events.append_array(evs)
+	var extra: int = events.size() - SimConstants.EVENT_LOG_SIZE
+	if extra > 0:
+		events = events.slice(extra)
+
+
+## Toggles gang `index` of a switch device (switch_5 has gangs 0 and 1).
+func toggle_switch(device_id: String, index: int = 0) -> void:
+	_sync()
+	var sw: SwitchElement = sim.circuit.get_element(device_id) as SwitchElement
+	if sw == null or index < 0 or index >= sw.state.size():
+		return
+	sw.toggle(index)
+
+
+func toggle_din(din_id: String) -> void:
+	_sync()
+	var panel: PlacedDevice = inst.devices[Installation.PANEL_ID]
+	var type: String = ""
+	for dn: Dictionary in panel.din:
+		if dn["id"] == din_id:
+			type = dn["type"]
+	if type == "main_switch":
+		var l: SwitchElement = sim.circuit.get_element(din_id + ".l") as SwitchElement
+		var n: SwitchElement = sim.circuit.get_element(din_id + ".n") as SwitchElement
+		var target: bool = not l.state[0]
+		for sw: SwitchElement in [l, n]:
+			if sw.state[0] != target:
+				sw.toggle()
+	elif type == "rcd":
+		var r: Rcd = sim.circuit.get_element(din_id) as Rcd
+		if r.closed:
+			r.trip()
+		else:
+			r.reclose()
+	elif type != "":
+		var b: Breaker = sim.circuit.get_element(din_id) as Breaker
+		if b.closed:
+			b.trip()
+		else:
+			b.reclose()
+
+
+# ---- state for drawing ----
+
+func cable_state(cable_id: String) -> int:
+	var c: Cable = inst.cables.get(cable_id)
+	if c == null:
+		return CableState.DEAD
+	var sol: Solution = sim.solution
+	var over: bool = false
+	var warm: bool = false
+	var live: bool = false
+	for wid: String in c.wire_ids:
+		var w: Conductor = sim.circuit.get_element(wid) as Conductor
+		if w == null:
+			continue
+		var iz: float = w.iz()
+		if w.damaged or w.current > iz:
+			over = true
+		if w.heat_ratio() >= SimConstants.WARM_HEAT_RATIO or w.current > SimConstants.WARM_CURRENT_RATIO * iz:
+			warm = true
+		if sol != null and (absf(sol.voltage(wid + "/a")) >= SimConstants.LIVE_VOLTAGE or absf(sol.voltage(wid + "/b")) >= SimConstants.LIVE_VOLTAGE):
+			live = true
+	if over:
+		return CableState.OVER
+	if warm:
+		return CableState.WARM
+	return CableState.LIVE if live else CableState.DEAD
+
+
+func device_state(id: String) -> Dictionary:
+	var sol: Solution = sim.solution
+	var d: PlacedDevice = inst.devices.get(id)
+	if d != null:
+		if sol == null:
+			return {}
+		if d.type_id == "light":
+			var cur: float = (sim.circuit.get_element(id) as Load).current if sim.circuit.get_element(id) is Load else 0.0
+			return {"lit": cur > SimConstants.LIGHT_LIT_CURRENT, "current": cur, "voltage": absf(sol.voltage_between(id + "/L", id + "/N"))}
+		if d.type_id == "socket":
+			var app: Load = sim.circuit.get_element(id + CircuitBuilder.APPLIANCE_ELEMENT_SUFFIX) as Load
+			return {
+				"voltage": absf(sol.voltage_between(id + "/L", id + "/N")),
+				"current": app.current if app != null else 0.0,
+				"appliance_on": app != null and app.on,
+			}
+		return {}
+	var main_l: SwitchElement = sim.circuit.get_element(id + ".l") as SwitchElement
+	if main_l != null:
+		var main_n: SwitchElement = sim.circuit.get_element(id + ".n") as SwitchElement
+		return {"closed": main_l.state[0] and (main_n == null or main_n.state[0]), "current": absf(sol.current(id + ".l:L-1")) if sol != null else 0.0}
+	var el: Element = sim.circuit.get_element(id)
+	if el is Breaker:
+		var b: Breaker = el as Breaker
+		return {"closed": b.closed, "current": b.current, "heat": b.heat_ratio()}
+	if el is Rcd:
+		var r: Rcd = el as Rcd
+		return {"closed": r.closed, "current": r.current}
+	return {}
