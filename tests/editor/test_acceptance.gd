@@ -154,6 +154,9 @@ func test_acceptance_touching_live_socket_shocks_and_trips_rcd() -> void:
 	ctl.tick(0.1)
 	assert_true(_has_event(ctl, SimEvent.Type.RCD_TRIP, RCD) != null, "the RCD cut the shock")
 	ctl.toggle_din(RCD)  # reclose
+	ctl.tick(0.1)
+	assert_true(ctl.device_state(RCD)["closed"], "RCD reclosed")
+	assert_near(ctl.device_state(ids["k3"])["voltage"], 230.0, 15.0, "socket is live again before B16 is opened")
 	ctl.toggle_din(B16)  # B16 off
 	ctl.tick(0.1)
 	assert_true(not ctl.device_state(B16)["closed"])

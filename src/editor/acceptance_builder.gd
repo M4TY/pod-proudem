@@ -38,6 +38,7 @@ func cable(type_id: String, from_id: String, to_id: String, waypoints: Array[Vec
 ## Wires one conductor end inside `device_id` through its detail screen. True when connected.
 func wire(device_id: String, end_id: String, point_id: String) -> bool:
 	ctl.open_detail(device_id)
+	ctl.message = ""
 	var dc: DetailController = DetailController.new(ctl, device_id)
 	var lay: Dictionary = dc.layout()
 	if not _has(lay["ends"], end_id) or not _has(lay["points"], point_id):
@@ -144,7 +145,7 @@ func build_all() -> Dictionary:
 	insert_typical_panel()
 	var hall: Dictionary = build_hallway()
 	var kit: Dictionary = build_kitchen()
-	var out: Dictionary = {"ok": bool(hall["ok"]) and bool(kit["ok"])}
+	var out: Dictionary = {}
 	out.merge(hall)
 	out.merge(kit)
 	out["ok"] = bool(hall["ok"]) and bool(kit["ok"])
