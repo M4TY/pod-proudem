@@ -329,3 +329,85 @@ func test_close_detail_clears_device_and_message() -> void:
 	ctl.close_detail()
 	assert_eq(ctl.detail_device, "")
 	assert_eq(ctl.message, "", "detail message does not leak into the plan")
+
+
+# ---- final fix wave ----
+
+func test_switch_5_second_gang_lights_second_light() -> void:
+	var inst: Installation = Installation.new_default()
+	inst.insert_typical_panel()
+	var sw: String = inst.add_device("switch_5", Vector2(4.5, 0.0))
+	var l1: String = inst.add_device("light", Vector2(4.7, 1.0))
+	var l2: String = inst.add_device("light", Vector2(4.7, 3.0))
+	var feed: String = inst.add_cable("cyky_3x1_5", "panel", sw, PackedVector2Array())
+	_wire(inst, feed, {"L": "panel/b10_1/out"}, {"L": sw + "/L"})
+	var c1: String = inst.add_cable("cyky_3x1_5", sw, l1, PackedVector2Array())
+	_wire(inst, c1, {"L": sw + "/1"}, {"L": l1 + "/L"})
+	var c2: String = inst.add_cable("cyky_3x1_5", sw, l2, PackedVector2Array())
+	_wire(inst, c2, {"L": sw + "/2"}, {"L": l2 + "/L"})
+	var n1: String = inst.add_cable("cyky_3x1_5", "panel", l1, PackedVector2Array())
+	_wire(inst, n1, {"N": "panel/bar.N", "PE": "panel/bar.PE"}, {"N": l1 + "/N", "PE": l1 + "/PE"})
+	var n2: String = inst.add_cable("cyky_3x1_5", "panel", l2, PackedVector2Array())
+	_wire(inst, n2, {"N": "panel/bar.N", "PE": "panel/bar.PE"}, {"N": l2 + "/N", "PE": l2 + "/PE"})
+	ctl = EditorController.new(inst)
+	ctl.tick(0.1)
+	assert_true(not ctl.device_state(l1)["lit"])
+	assert_true(not ctl.device_state(l2)["lit"])
+	ctl.toggle_switch(sw, 1)
+	ctl.tick(0.1)
+	assert_true(not ctl.device_state(l1)["lit"], "gang 2 leaves light 1 off")
+	assert_true(ctl.device_state(l2)["lit"], "gang 2 lights light 2")
+
+
+func test_place_on_existing_device_selects_it() -> void:
+	ctl = _new()
+	ctl.set_tool(EditorController.Tool.PLACE, "socket")
+	ctl.click(Vector2(1.0, 0.0))
+	var first: String = ctl.selected
+	assert_eq(ctl.inst.devices.size(), 2)
+	ctl.selected = ""
+	assert_true(not ctl.hover(Vector2(1.05, 0.05))["ok"], "preview shows not placeable")
+	ctl.click(Vector2(1.05, 0.05))
+	assert_eq(ctl.inst.devices.size(), 2, "no duplicate stacked")
+	assert_eq(ctl.selected, first)
+	assert_eq(ctl.message, "Tady už prvek je — vybrán.")
+	ctl.click(Vector2(2.0, 0.0))
+	assert_eq(ctl.inst.devices.size(), 3, "free spot still placeable")
+
+
+func test_cable_wiring_counts_and_hint_after_draw() -> void:
+	var s: String = _socket_ctl()
+	ctl.set_tool(EditorController.Tool.CABLE, "cyky_3x2_5")
+	ctl.click(Vector2(5.5, 4.0))
+	ctl.click(Vector2(1.0, 0.0))
+	var cid: String = ctl.inst.cables.keys()[0]
+	assert_eq(ctl.selected, cid, "new cable selected")
+	assert_eq(ctl.message, "Kabel položen. Teď zapoj žíly v detailu obou konců (dvojklik na prvek).")
+	assert_eq(ctl.cable_wiring(cid), {"from_connected": 0, "from_total": 3, "to_connected": 0, "to_total": 3})
+	assert_true(ctl.cable_needs_wiring(cid))
+	ctl.inst.insert_typical_panel()
+	assert_eq(ctl.inst.connect_wire(cid + ".L/a", "panel/b16_1/out"), "")
+	assert_eq(ctl.inst.connect_wire(cid + ".L/b", s + "/L"), "")
+	assert_eq(ctl.inst.connect_wire(cid + ".N/b", s + "/N"), "")
+	assert_eq(ctl.cable_wiring(cid), {"from_connected": 1, "from_total": 3, "to_connected": 2, "to_total": 3})
+	assert_true(not ctl.cable_needs_wiring(cid), "both ends started")
+	assert_eq(ctl.cable_wiring("nope"), {"from_connected": 0, "from_total": 0, "to_connected": 0, "to_total": 0})
+
+
+func test_new_appliance_starts_on() -> void:
+	var inst: Installation = Installation.new_default()
+	inst.insert_typical_panel()
+	var s: String = inst.add_device("socket", Vector2(1.0, 0.0))
+	var c: String = inst.add_cable("cyky_3x2_5", "panel", s, PackedVector2Array())
+	_wire(inst, c, {"L": "panel/b16_1/out", "N": "panel/bar.N", "PE": "panel/bar.PE"}, {"L": s + "/L", "N": s + "/N", "PE": s + "/PE"})
+	ctl = EditorController.new(inst)
+	ctl.set_appliance(s, "kettle")
+	ctl.tick(0.1)
+	assert_true(ctl.device_state(s)["appliance_on"])
+	ctl.set_tool(EditorController.Tool.HAND)
+	ctl.click(Vector2(1.0, 0.0))
+	ctl.tick(0.1)
+	assert_true(not ctl.device_state(s)["appliance_on"], "switched off by hand")
+	ctl.set_appliance(s, "lamp")
+	ctl.tick(0.1)
+	assert_true(ctl.device_state(s)["appliance_on"], "newly chosen appliance starts on")

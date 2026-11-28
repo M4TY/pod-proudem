@@ -191,3 +191,33 @@ func test_panel_only_operations() -> void:
 	assert_eq((inst.devices["panel"] as PlacedDevice).din.size(), 4)
 	pd.add_din("bogus")
 	assert_true(ctl.message != "")
+
+
+func test_disconnect_sets_message_with_end_label() -> void:
+	var setup: Array = _socket_setup()
+	var inst: Installation = setup[0]
+	var s: String = setup[1]
+	var c: String = setup[2]
+	inst.connect_wire(c + ".L/b", s + "/L")
+	var ctl: EditorController = _ctl_for(inst)
+	var dc: DetailController = DetailController.new(ctl, s)
+	var label: String = _find(dc.layout()["ends"], c + ".L/b")["label"]
+	assert_true(label != "")
+	dc.click_end(c + ".L/b")
+	assert_eq(ctl.message, "Odpojeno: %s" % label)
+
+
+func test_insert_typical_refused_when_panel_has_din() -> void:
+	var setup: Array = _socket_setup()
+	var inst: Installation = setup[0]
+	var ctl: EditorController = _ctl_for(inst)
+	var pd: DetailController = DetailController.new(ctl, "panel")
+	var wires_before: int = inst.wires.size()
+	pd.insert_typical()
+	assert_eq(ctl.message, "Rozvodnice už přístroje má — typickou sestavu lze vložit jen do prázdné.")
+	assert_eq((inst.devices["panel"] as PlacedDevice).din.size(), 4)
+	assert_eq(inst.wires.size(), wires_before, "no extra jumpers")
+	var empty: EditorController = EditorController.new(Installation.new_default())
+	DetailController.new(empty, "panel").insert_typical()
+	assert_eq(empty.message, "")
+	assert_eq((empty.inst.devices["panel"] as PlacedDevice).din.size(), 4)

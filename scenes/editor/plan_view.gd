@@ -35,6 +35,14 @@ const COL_RUNNING := Color(0.1, 0.65, 0.2)
 const COL_IDLE := Color(0.5, 0.5, 0.5)
 const COL_DRAFT := Color(0.1, 0.4, 0.9, 0.75)
 const COL_BAD := Color(0.9, 0.15, 0.1, 0.8)
+const COL_BADGE := Color(1.0, 0.55, 0.0)
+const BADGE_R: float = 13.0  # px, "!" badge on a cable with an unwired end
+const BADGE_FONT_SIZE: int = 22
+const BANNER_FONT_SIZE: int = 24
+const BANNER_MARGIN: float = 12.0  # px
+const BANNER_PAD: float = 12.0  # px
+const COL_BANNER := Color(1.0, 0.93, 0.6, 0.97)
+const COL_BANNER_BORDER := Color(0.85, 0.5, 0.0)
 const STATE_COLORS: Array[Color] = [
 	Color(0.55, 0.56, 0.58),  # DEAD
 	Color(0.08, 0.68, 0.2),  # LIVE
@@ -230,6 +238,7 @@ func _draw() -> void:
 	_draw_devices(hov)
 	_draw_place_preview(hov)
 	_draw_legend()
+	_draw_empty_panel_banner()
 
 
 func _draw_rooms() -> void:
@@ -322,6 +331,47 @@ func _draw_cables(hov: Dictionary) -> void:
 		draw_polyline(pts, col, width, true)
 		for i: int in range(1, pts.size() - 1):
 			draw_circle(pts[i], width / 2.0 + 1.0, col)
+	for cid: String in ctl.inst.cables:
+		if ctl.cable_needs_wiring(cid):
+			_draw_badge(_midpoint(_polyline(ctl.inst.cables[cid])))
+
+
+## Point halfway along a polyline.
+static func _midpoint(pts: PackedVector2Array) -> Vector2:
+	var total: float = 0.0
+	for i: int in range(1, pts.size()):
+		total += pts[i - 1].distance_to(pts[i])
+	var left: float = total / 2.0
+	for i: int in range(1, pts.size()):
+		var seg: float = pts[i - 1].distance_to(pts[i])
+		if seg >= left and seg > 0.0:
+			return pts[i - 1].lerp(pts[i], left / seg)
+		left -= seg
+	return pts[0]
+
+
+## Orange "!" marking a cable whose cores are not wired at one of its ends yet.
+func _draw_badge(c: Vector2) -> void:
+	var font: Font = get_theme_default_font()
+	draw_circle(c, BADGE_R + 2.0, COL_MARKER)
+	draw_circle(c, BADGE_R, COL_BADGE)
+	var tw: Vector2 = font.get_string_size("!", HORIZONTAL_ALIGNMENT_LEFT, -1, BADGE_FONT_SIZE)
+	draw_string(font, c + Vector2(-tw.x / 2.0, BADGE_FONT_SIZE * 0.36), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, BADGE_FONT_SIZE, COL_MARKER)
+
+
+## Banner at the top while the panel has no DIN devices (nothing can be live yet).
+func _draw_empty_panel_banner() -> void:
+	if not (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din.is_empty():
+		return
+	var font: Font = get_theme_default_font()
+	var text: String = tr("Rozvodnice je prázdná. Dvojklik na R → Vložit typickou sestavu (nebo přidej přístroje sám).")
+	var width: float = size.x - 2.0 * (BANNER_MARGIN + BANNER_PAD)
+	var ts: Vector2 = font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, width, BANNER_FONT_SIZE)
+	var box: Rect2 = Rect2(Vector2(BANNER_MARGIN, BANNER_MARGIN), Vector2(size.x - 2.0 * BANNER_MARGIN, ts.y + 2.0 * BANNER_PAD))
+	draw_rect(box, COL_BANNER)
+	draw_rect(box, COL_BANNER_BORDER, false, 3.0)
+	draw_multiline_string(font, box.position + Vector2(BANNER_PAD, BANNER_PAD + font.get_ascent(BANNER_FONT_SIZE)), text,
+		HORIZONTAL_ALIGNMENT_CENTER, width, BANNER_FONT_SIZE, -1, COL_INK)
 
 
 func _draw_draft(hov: Dictionary) -> void:

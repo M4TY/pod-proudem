@@ -22,6 +22,7 @@ var paused: bool = false
 
 var _built_revision: int = -1
 var _wall_cache: Dictionary = {}  # device type -> bool (wall-mounted)
+var _fresh_appliances: Array[String] = []  # sockets whose newly chosen appliance starts on after the rebuild
 
 
 func _init(inst_: Installation) -> void:
@@ -107,8 +108,13 @@ func hover(p: Vector2) -> Dictionary:
 		EditorTool.Tool.PLACE:
 			if place_type.is_empty() or place_type == Installation.PANEL_ID:
 				return {"ok": false, "point": p, "kind": ""}
+			var hit: String = device_at(p)
 			var wall: bool = _is_wall_mounted(place_type)
 			var snap: Dictionary = inst.plan.snap_to_wall(p) if wall else inst.plan.snap_to_ceiling(p)
+			if hit == "" and snap["ok"] and inst.is_occupied(snap["point"]):
+				hit = device_at(snap["point"])
+			if hit != "":
+				return {"ok": false, "point": (inst.devices[hit] as PlacedDevice).position, "kind": "occupied", "device": hit}
 			return {"ok": snap["ok"], "point": snap["point"], "kind": "wall" if wall else "ceiling"}
 		EditorTool.Tool.CABLE:
 			var dev: String = device_at(p)
@@ -159,6 +165,10 @@ func _click_place(p: Vector2) -> void:
 		message = tr("Nejdřív vyberte, co chcete položit.")
 		return
 	var h: Dictionary = hover(p)
+	if h["kind"] == "occupied":
+		selected = h["device"]
+		message = tr("Tady už prvek je — vybrán.")
+		return
 	if not h["ok"]:
 		message = tr("Sem nelze položit — prvek musí být na zdi.") if h["kind"] == "wall" \
 			else tr("Sem nelze položit — světlo musí být uvnitř místnosti.")
@@ -195,7 +205,7 @@ func _click_cable(p: Vector2) -> void:
 	if cid == "":
 		message = tr("Kabel se nepodařilo vytvořit.")
 		return
-	message = ""
+	message = tr("Kabel položen. Teď zapoj žíly v detailu obou konců (dvojklik na prvek).")
 	selected = cid
 	cancel()
 
@@ -238,8 +248,12 @@ func _delete(id: String) -> void:
 
 ## Plugs an appliance ("" = unplug) into a socket.
 func set_appliance(device_id: String, appliance: String) -> void:
+	var d: PlacedDevice = inst.devices.get(device_id)
+	var previous: String = d.appliance if d != null else ""
 	if inst.set_appliance(device_id, appliance):
 		message = ""
+		if appliance != previous and appliance != "" and not _fresh_appliances.has(device_id):
+			_fresh_appliances.append(device_id)
 	else:
 		message = tr("Sem spotřebič zapojit nejde.")
 
@@ -250,6 +264,12 @@ func _sync() -> void:
 	if inst.revision != _built_revision:
 		sim.replace_circuit(CircuitBuilder.build(inst))
 		_built_revision = inst.revision
+		# a newly chosen appliance must not inherit the off state of the one it replaced
+		for dev: String in _fresh_appliances:
+			var load_el: Load = sim.circuit.get_element(dev + CircuitBuilder.APPLIANCE_ELEMENT_SUFFIX) as Load
+			if load_el != null:
+				load_el.on = true
+		_fresh_appliances.clear()
 
 
 func tick(real_dt: float) -> void:
@@ -324,6 +344,30 @@ func cable_state(cable_id: String) -> int:
 	if warm:
 		return CableState.WARM
 	return CableState.LIVE if live else CableState.DEAD
+
+
+## How many cores of a cable are connected at each end: {from_connected, from_total, to_connected, to_total}.
+func cable_wiring(cable_id: String) -> Dictionary:
+	var out: Dictionary = {"from_connected": 0, "from_total": 0, "to_connected": 0, "to_total": 0}
+	var c: Cable = inst.cables.get(cable_id)
+	if c == null:
+		return out
+	for wid: String in c.wire_ids:
+		out["from_total"] += 1
+		out["to_total"] += 1
+		if inst.connections.has(wid + "/a"):
+			out["from_connected"] += 1
+		if inst.connections.has(wid + "/b"):
+			out["to_connected"] += 1
+	return out
+
+
+## True when a cable has an end with no core connected yet (plan shows a "!" badge).
+## An end with some cores wired is not flagged: spare cores (e.g. PE at a switch, which has no
+## PE terminal) are normal; exact counts are in cable_wiring().
+func cable_needs_wiring(cable_id: String) -> bool:
+	var w: Dictionary = cable_wiring(cable_id)
+	return int(w["from_total"]) > 0 and (int(w["from_connected"]) == 0 or int(w["to_connected"]) == 0)
 
 
 func device_state(id: String) -> Dictionary:

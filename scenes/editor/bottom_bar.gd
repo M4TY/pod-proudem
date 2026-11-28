@@ -100,8 +100,9 @@ func refresh() -> void:
 			_set_color(_speed_buttons[i], "font_color", COL_INFO if ctl.paused else Color.WHITE)
 			_speed_buttons[i].text = tr("Spustit") if ctl.paused else tr("Pauza")
 	_time.text = tr("Čas %s") % EventText.format_time(ctl.sim.time) + ("  " + tr("(pauza)") if ctl.paused else "")
+	# while the detail is open it shows the message itself
 	_message.text = ctl.message
-	_message.visible = not ctl.message.is_empty()
+	_message.visible = not ctl.message.is_empty() and ctl.detail_device.is_empty()
 	var last: SimEvent = null if ctl.events.is_empty() else ctl.events.back()
 	if _events_drawn and last == _shown_last:
 		return

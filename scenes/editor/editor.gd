@@ -37,6 +37,8 @@ func _ready() -> void:
 			_build_detail_panel()
 		elif shot_name == "editor_acceptance":
 			_build_acceptance()
+		elif shot_name == "editor_cable_hint":
+			_build_cable_hint()
 		_take_screenshot_and_quit(shot_name)
 
 
@@ -199,6 +201,17 @@ func _build_acceptance() -> void:
 	_refresh()
 
 
+## A cable just drawn panel -> socket with the Cable tool: unwired and selected, so the plan shows
+## the "!" badge, the inspector the wiring status and the bottom bar the wiring hint.
+func _build_cable_hint() -> void:
+	ctl.inst.insert_typical_panel()
+	_demo_place("socket", Vector2(4.8, 0.0))
+	_demo_cable("cyky_3x2_5", Vector2(5.5, 4.0), [Vector2(5.0, 3.0), Vector2(5.0, 0.5)], Vector2(4.8, 0.0))
+	for i: int in DEMO_TICKS:
+		ctl.tick(DEMO_TICK_DT)
+	_refresh()
+
+
 func _demo_place(type_id: String, p: Vector2) -> String:
 	ctl.set_tool(EditorTool.Tool.PLACE, type_id)
 	ctl.click(p)
@@ -213,7 +226,7 @@ func _demo_cable(type_id: String, from: Vector2, path: Array, to: Vector2) -> St
 	for p: Vector2 in path:
 		ctl.click(p)
 	ctl.click(to)
-	if ctl.message != "":
+	if not ctl.inst.cables.has(ctl.selected):
 		push_error("demo cable: " + ctl.message)
 	return ctl.selected
 

@@ -43,7 +43,7 @@ func add_device(type_id: String, pos: Vector2) -> String:
 	if type_id == "panel" or not Catalog.device(type_id).has("wall"):
 		return ""
 	var snap: Dictionary = plan.snap_to_wall(pos) if Catalog.device(type_id)["wall"] else plan.snap_to_ceiling(pos)
-	if not snap["ok"]:
+	if not snap["ok"] or is_occupied(snap["point"]):
 		return ""
 	var d: PlacedDevice = PlacedDevice.new()
 	d.id = _next_id("dev:" + type_id, type_id.replace("_", ""))
@@ -52,6 +52,14 @@ func add_device(type_id: String, pos: Vector2) -> String:
 	devices[d.id] = d
 	_touch()
 	return d.id
+
+
+## True when an existing device lies closer than DEVICE_MIN_SPACING to `pos`.
+func is_occupied(pos: Vector2) -> bool:
+	for id: String in devices:
+		if (devices[id] as PlacedDevice).position.distance_to(pos) < SimConstants.DEVICE_MIN_SPACING:
+			return true
+	return false
 
 
 func remove_device(id: String) -> void:

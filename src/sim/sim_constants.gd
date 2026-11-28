@@ -25,4 +25,5 @@ const WARM_CURRENT_RATIO: float = 0.8  # x Iz, cable current above which it is s
 const LIGHT_LIT_CURRENT: float = 0.05  # A, light current above which it shines
 const DEVICE_HIT_RADIUS: float = 0.25  # m, plan-view hit radius of a device
 const CABLE_HIT_RADIUS: float = 0.15  # m, plan-view hit distance from a cable polyline
+const DEVICE_MIN_SPACING: float = 0.15  # m, a new device closer than this to an existing one is refused
 const EVENT_LOG_SIZE: int = 50  # number of recent sim events kept by the editor

@@ -188,9 +188,11 @@ func click_point(point_id: String) -> void:
 
 
 func click_connected_end(end_id: String) -> void:
+	var w: Wire = ctl.inst.wires.get(end_id.get_slice("/", 0))
+	var was_connected: bool = ctl.inst.connections.has(end_id)
 	ctl.inst.disconnect_wire(end_id)
 	selected_end = ""
-	ctl.message = ""
+	ctl.message = tr("Odpojeno: %s") % _end_label(end_id, w) if was_connected and w != null else ""
 
 
 # ---- equipment ----
@@ -217,9 +219,18 @@ func add_jumper(color: Color) -> void:
 
 
 func insert_typical() -> void:
-	if _panel_only():
-		ctl.inst.insert_typical_panel()
-		ctl.message = ""
+	if not _panel_only():
+		return
+	if not can_insert_typical():
+		ctl.message = tr("Rozvodnice už přístroje má — typickou sestavu lze vložit jen do prázdné.")
+		return
+	ctl.inst.insert_typical_panel()
+	ctl.message = ""
+
+
+## The typical set goes only into a panel without DIN devices.
+func can_insert_typical() -> bool:
+	return (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din.is_empty()
 
 
 func _panel_only() -> bool:

@@ -89,6 +89,18 @@ func _build_device(d: PlacedDevice) -> void:
 			_label(tr("Svorek WAGO: %d") % d.wagos.size())
 		"panel":
 			_build_panel(d)
+	if d.type_id == "switch_5":
+		for gang: int in 2:
+			var g: int = gang
+			var b: Button = _button("")
+			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.pressed.connect(func() -> void: ctl.toggle_switch(id, g))
+			_live.append({"node": b, "fn": func(btn: Button) -> void:
+				var sw: SwitchElement = ctl.sim.circuit.get_element(id) as SwitchElement
+				var on: bool = sw != null and g < sw.state.size() and sw.state[g]
+				btn.text = tr("Klapka %d: %s") % [g + 1, tr("ZAP") if on else tr("VYP")]
+				_set_color(btn, "font_color", COL_ON if on else COL_OFF)
+				_set_color(btn, "font_hover_color", COL_ON if on else COL_OFF)})
 	if d.type_id.begins_with("switch"):
 		_hint(tr("Klikni Rukou na vypínač = přepnout."))
 	if d.type_id in ["junction_box", "socket", "light", "panel"] or d.type_id.begins_with("switch"):
@@ -158,6 +170,27 @@ func _build_cable(c: Cable) -> void:
 				cur = maxf(cur, w.current)
 				iz = w.iz()
 		l.text = tr("Proud: %s A (smí max. %s A)") % [_num(cur, 1), _num(iz, 0)])
+	var wiring: Dictionary = ctl.cable_wiring(cid)
+	var from_name: String = _device_name(c.from_device)
+	var to_name: String = _device_name(c.to_device)
+	var status: Label = _label(tr("Žíly zapojené: u %s %d/%d, u %s %d/%d") % [
+		from_name, int(wiring["from_connected"]), int(wiring["from_total"]),
+		to_name, int(wiring["to_connected"]), int(wiring["to_total"])])
+	if ctl.cable_needs_wiring(cid):
+		status.add_theme_color_override("font_color", COL_OFF)
+	for end: Array in [[c.from_device, from_name], [c.to_device, to_name]]:
+		var dev: String = end[0]
+		var b: Button = _button(tr("Zapojit u %s") % end[1])
+		b.pressed.connect(func() -> void: ctl.open_detail(dev))
+
+
+func _device_name(id: String) -> String:
+	if id == Installation.PANEL_ID:
+		return tr("Rozvodnice")
+	var name: String = CircuitBuilder.display_name(ctl.inst, id)
+	if name == id:
+		name = str(Catalog.device((ctl.inst.devices[id] as PlacedDevice).type_id).get("name", id))
+	return name
 
 
 # ---- widgets ----

@@ -249,3 +249,13 @@ func test_set_appliance() -> void:
 	assert_eq(inst.revision, rev)
 	assert_true(inst.set_appliance(s, ""))
 	assert_eq(inst.devices[s].appliance, "")
+
+
+func test_add_device_refuses_position_near_existing() -> void:
+	var inst: Installation = Installation.new_default()
+	assert_true(inst.add_device("socket", Vector2(1.0, 0.0)) != "")
+	assert_eq(inst.add_device("socket", Vector2(1.0, 0.0)), "", "same spot")
+	assert_eq(inst.add_device("switch_1", Vector2(1.1, 0.0)), "", "0.1 m away")
+	assert_true(inst.add_device("socket", Vector2(1.2, 0.0)) != "", "0.2 m away is fine")
+	assert_eq(inst.add_device("junction_box", Vector2(5.5, 4.0)), "", "on the panel")
+	assert_eq(inst.devices.size(), 3)

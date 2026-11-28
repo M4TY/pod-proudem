@@ -68,6 +68,7 @@ var _canvas: Control
 var _message: Label
 var _message_box: PanelContainer
 var _mouse: Vector2 = Vector2(-1000, -1000)
+var _typical_button: Button = null  # disabled while the panel already has DIN devices
 
 var _layout: Dictionary = {}
 var _layout_key: String = ""
@@ -164,6 +165,8 @@ func refresh() -> void:
 	ensure_controller()
 	_message.text = ctl.message if not ctl.message.is_empty() else " "
 	_message_box.modulate.a = 0.0 if ctl.message.is_empty() else 1.0
+	if _typical_button != null:
+		_typical_button.disabled = not dc.can_insert_typical()
 	_canvas.queue_redraw()
 
 
@@ -192,6 +195,7 @@ func escape() -> void:
 func _build_menu(d: PlacedDevice) -> void:
 	for ch: Node in _menu.get_children():
 		ch.queue_free()
+	_typical_button = null
 	if d.id == Installation.PANEL_ID:
 		_menu_label(tr("Přidat přístroj:"))
 		_menu_button(tr("Hlavní vypínač"), func() -> void: dc.add_din("main_switch"))
@@ -203,7 +207,7 @@ func _build_menu(d: PlacedDevice) -> void:
 		_menu_button(tr("Propojka modrá"), func() -> void: dc.add_jumper(Catalog.COLOR_N))
 		_menu_button(tr("Propojka zelenožlutá"), func() -> void: dc.add_jumper(Catalog.COLOR_PE))
 		_menu.add_child(HSeparator.new())
-		_menu_button(tr("Vložit typickou sestavu"), func() -> void: dc.insert_typical())
+		_typical_button = _menu_button(tr("Vložit typickou sestavu"), func() -> void: dc.insert_typical())
 		_menu_help(tr("Páčka na přístroji = zapnout / vypnout. × = odebrat přístroj."))
 	elif d.type_id == "junction_box":
 		_menu_label(tr("Přidat svorku:"))
@@ -219,7 +223,7 @@ func _menu_label(text: String) -> void:
 	_menu.add_child(l)
 
 
-func _menu_button(text: String, fn: Callable) -> void:
+func _menu_button(text: String, fn: Callable) -> Button:
 	var b: Button = Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)
@@ -228,6 +232,7 @@ func _menu_button(text: String, fn: Callable) -> void:
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.pressed.connect(fn)
 	_menu.add_child(b)
+	return b
 
 
 func _menu_help(text: String) -> void:
@@ -501,15 +506,16 @@ func _hit(pos: Vector2) -> Dictionary:
 	for id: String in _levers:
 		if (_levers[id] as Rect2).grow(10.0).has_point(pos):
 			return {"kind": "lever", "id": id}
-	for cap: Dictionary in _caps:
-		if cap.has("pos") and (cap["pos"] as Vector2).distance_to(pos) <= CAP_R + 4.0:
-			return {"kind": "end", "id": cap["id"]}
 	for e: Dictionary in _ends:
 		if (e["hit"] as Rect2).has_point(pos):
 			return {"kind": "end", "id": e["id"]}
 	for id: String in _points:
 		if (_points[id]["rect"] as Rect2).has_point(pos):
 			return {"kind": "point", "id": id}
+	# jumper caps last: a click inside a point box always means the point
+	for cap: Dictionary in _caps:
+		if cap.has("pos") and (cap["pos"] as Vector2).distance_to(pos) <= CAP_R + 4.0:
+			return {"kind": "end", "id": cap["id"]}
 	return {}
 
 
