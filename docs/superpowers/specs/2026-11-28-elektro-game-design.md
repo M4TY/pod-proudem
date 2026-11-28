@@ -55,3 +55,9 @@ Simulátor domácí elektroinstalace podle české praxe. Má bavit a učit: pro
 4. Přístroje, práce pod napětím, efekty.
 5. Kontrola normy, vysvětlení, encyklopedie.
 6. Ukládání, čas a UI.
+
+## Poznámky po plánu 1
+
+- **Tři fáze:** současný řešič počítá reálná čísla (stejnosměrný ekvivalent). Fáze posunuté o 120° vyžadují komplexní (fázorový) výpočet a sdílený PEN pro všechny fáze. Bude to samostatný plán, ne jen přidání zdrojů.
+- **Dotyk a uzemnění:** člověk je teď vztažen k zemi transformátoru, proto dotyk PE pod velkou zátěží hlásí slabou ránu. Plán 4 zavede místní uzemnění domu.
+- **Rozhraní pro editor:** prvky musí umět vypsat své svorky a parametry, odmítat duplicitní id a simulátor má poznat změnu bez ručního `mark_dirty()`. První úkol plánu 2.
