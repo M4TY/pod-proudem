@@ -7,6 +7,9 @@ const LIGHT_LENGTH := 15.0
 const KITCHEN_SECTION := 2.5
 const KITCHEN_LENGTH := 12.0
 const LEAK_OHMS := 2000.0
+const UI_FONT_SIZE := 22
+const UI_TITLE_SIZE := 28
+const UI_BUTTON_HEIGHT := 48
 
 var circuit: Circuit
 var sim: Simulator
@@ -133,6 +136,13 @@ func _set_short(enabled: bool) -> void:
 # --- UI --------------------------------------------------------------------
 
 func _build_ui() -> void:
+	var t := Theme.new()
+	t.default_font_size = UI_FONT_SIZE
+	t.set_constant("separation", "VBoxContainer", 10)
+	theme = t
+	_fit_to_viewport()
+	get_viewport().size_changed.connect(_fit_to_viewport)
+
 	var bg := ColorRect.new()
 	bg.color = Color(0.11, 0.12, 0.14)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -160,7 +170,7 @@ func _build_ui() -> void:
 	_action_button(panel_hall, "Vypínač uprostřed (řaz. 7)", func() -> void: cross.toggle(); sim.mark_dirty())
 	_action_button(panel_hall, "Vypínač u schodů (řaz. 6)", func() -> void: s2.toggle(); sim.mark_dirty())
 	lamp_rect = ColorRect.new()
-	lamp_rect.custom_minimum_size = Vector2(0, 60)
+	lamp_rect.custom_minimum_size = Vector2(0, 90)
 	panel_hall.add_child(lamp_rect)
 	_value_label(panel_hall, "lamp")
 	_action_button(panel_hall, "Sáhnout na svorku světla", func() -> void: _touch("lamp.L", "svorku světla"))
@@ -193,6 +203,11 @@ func _build_ui() -> void:
 	panel_log.add_child(log_label)
 
 
+func _fit_to_viewport() -> void:
+	position = Vector2.ZERO
+	size = get_viewport_rect().size
+
+
 func _panel(parent: Control, title: String) -> VBoxContainer:
 	var pc := PanelContainer.new()
 	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -202,13 +217,14 @@ func _panel(parent: Control, title: String) -> VBoxContainer:
 	pc.add_child(box)
 	var t := Label.new()
 	t.text = title
-	t.add_theme_font_size_override("font_size", 18)
+	t.add_theme_font_size_override("font_size", UI_TITLE_SIZE)
 	box.add_child(t)
 	return box
 
 
 func _toggle_button(parent: Control, key: String, cb: Callable) -> void:
 	var b := Button.new()
+	b.custom_minimum_size = Vector2(0, UI_BUTTON_HEIGHT)
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	buttons[key] = b
@@ -217,6 +233,7 @@ func _toggle_button(parent: Control, key: String, cb: Callable) -> void:
 func _action_button(parent: Control, text: String, cb: Callable) -> void:
 	var b := Button.new()
 	b.text = text
+	b.custom_minimum_size = Vector2(0, UI_BUTTON_HEIGHT)
 	b.pressed.connect(cb)
 	parent.add_child(b)
 
@@ -231,6 +248,7 @@ func _small_button(parent: Control, text: String, cb: Callable) -> void:
 func _check_button(parent: Control, text: String, cb: Callable) -> void:
 	var c := CheckButton.new()
 	c.text = text
+	c.custom_minimum_size = Vector2(0, UI_BUTTON_HEIGHT)
 	c.toggled.connect(cb)
 	parent.add_child(c)
 
@@ -246,7 +264,7 @@ func _bar(parent: Control) -> ProgressBar:
 	var p := ProgressBar.new()
 	p.min_value = 0.0
 	p.max_value = 100.0
-	p.custom_minimum_size = Vector2(0, 16)
+	p.custom_minimum_size = Vector2(0, 24)
 	parent.add_child(p)
 	return p
 
