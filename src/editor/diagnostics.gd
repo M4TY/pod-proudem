@@ -23,7 +23,7 @@ static func explain(ctl: EditorController, device_id: String) -> Array[String]:
 	var out: Array[String] = []
 	var st: Dictionary = ctl.device_state(device_id)
 	if d.type_id == "light":
-		if bool(st.get("lit", false)):
+		if bool(st.get("lit", false)) and _fully_supplied(ctl, device_id, st):
 			out.append(_tr("Funguje."))
 		else:
 			out.append_array(_wiring_or_unknown(ctl, device_id))
@@ -41,7 +41,7 @@ static func explain(ctl: EditorController, device_id: String) -> Array[String]:
 		elif not app.on:
 			out.append(_tr("Spotřebič je vypnutý — klikni Rukou na zásuvku."))
 			out.append_array(_wiring(ctl, device_id))
-		elif app.current > SimConstants.LIGHT_LIT_CURRENT:
+		elif app.current > SimConstants.LIGHT_LIT_CURRENT and _fully_supplied(ctl, device_id, st):
 			out.append(_tr("Funguje."))
 		else:
 			out.append_array(_wiring_or_unknown(ctl, device_id))
@@ -54,6 +54,11 @@ static func explain(ctl: EditorController, device_id: String) -> Array[String]:
 ## Id of the DIN breaker the phase runs through to the device, "" when none.
 static func circuit_of(ctl: EditorController, device_id: String) -> String:
 	ctl.tick(0.0)
+	return _circuit_of(ctl, device_id)
+
+
+## circuit_of() without syncing the simulation first.
+static func _circuit_of(ctl: EditorController, device_id: String) -> String:
 	var r: Dictionary = _search(_graph(ctl, true), SUPPLY_L, device_id + "/L", true, [])
 	if r["found"]:
 		for e: Dictionary in r["path"]:
@@ -63,6 +68,13 @@ static func circuit_of(ctl: EditorController, device_id: String) -> String:
 
 
 # ---- diagnosis ----
+
+## Full mains voltage across the device and a closed neutral path from the N bar (not a series hookup).
+static func _fully_supplied(ctl: EditorController, device_id: String, st: Dictionary) -> bool:
+	if float(st.get("voltage", 0.0)) < SimConstants.DIAG_FULL_VOLTAGE:
+		return false
+	return _search(_graph(ctl, false), BAR_N, device_id + "/N", false, [BAR_PE])["found"]
+
 
 static func _wiring_or_unknown(ctl: EditorController, device_id: String) -> Array[String]:
 	var faults: Array[String] = _wiring(ctl, device_id)
@@ -77,32 +89,63 @@ static func _unknown() -> String:
 
 ## Wiring faults on the way of the phase and the neutral to the device; [] when none found.
 static func _wiring(ctl: EditorController, device_id: String) -> Array[String]:
-	var inst: Installation = ctl.inst
 	var l_term: String = device_id + "/L"
 	var n_term: String = device_id + "/N"
 	var full: Dictionary = _graph(ctl, true)
-	# N and PE joined downstream of the RCD (PE and the N bar meet only upstream, at the PEN split)
 	var local: Dictionary = _graph(ctl, false)
-	if _has_rcd(inst) and _search(local, BAR_PE, n_term, false, [BAR_N])["found"]:
-		return [_tr("Nulák je spojený s PE — chránič vybaví.")] as Array[String]
 	var phase: Dictionary = _search(full, SUPPLY_L, l_term, true, [])
+	# N joined to PE downstream of the RCD (PE and the N bar meet only upstream, at the PEN split)
+	var n_on_pe: bool = _search(local, BAR_PE, n_term, false, [BAR_N])["found"]
+	if n_on_pe and phase["found"] and (phase["path"] as Array).any(func(e: Dictionary) -> bool: return e["kind"] == Kind.RCD):
+		return [_tr("Nulák je spojený s PE — chránič vybaví.")] as Array[String]
+	var series: String = _series(ctl, local, device_id)
+	if not series.is_empty():
+		return [series] as Array[String]
 	if not phase["found"]:
 		return [_unreached(ctl, full, l_term, device_id, true)] as Array[String]
 	if int(phase["cost"]) > 0:
-		return [_open_sentence(inst, phase["path"])] as Array[String]
+		return [_open_sentence(ctl, local, device_id, phase["path"])] as Array[String]
 	if _search(full, SUPPLY_L, n_term, false, [])["found"]:
 		return [_tr("Na svorce N je fáze — N musí vést na lištu N.")] as Array[String]
 	# neutral: strictly from the N bar, never back through the DIN poles or over the PE bar
 	var neutral: Dictionary = _search(local, BAR_N, n_term, true, [BAR_PE])
 	if not neutral["found"]:
+		if n_on_pe:
+			return [_tr("Nulák je spojený s PE — patří na lištu N, ne na PE.")] as Array[String]
 		return [_unreached(ctl, local, n_term, device_id, false)] as Array[String]
 	if int(neutral["cost"]) > 0:
-		return [_open_sentence(inst, neutral["path"])] as Array[String]
+		return [_open_sentence(ctl, local, device_id, neutral["path"])] as Array[String]
 	return [] as Array[String]
 
 
+## A terminal of the device wired straight to the opposite terminal of another load: the two are in series.
+static func _series(ctl: EditorController, local: Dictionary, device_id: String) -> String:
+	var inst: Installation = ctl.inst
+	for pair: Array in [["L", "N"], ["N", "L"]]:
+		for node: String in _component(local, device_id + "/" + str(pair[0]), [BAR_N, BAR_PE], true):
+			var dev: String = node.get_slice("/", 0)
+			if dev == device_id or node != dev + "/" + str(pair[1]) or not _is_load(ctl, dev):
+				continue
+			var me: String = CircuitBuilder.display_name(inst, device_id)
+			var other: String = CircuitBuilder.display_name(inst, dev)
+			var u: float = float(ctl.device_state(device_id).get("voltage", 0.0))
+			if u < SimConstants.DIAG_FULL_VOLTAGE:
+				return _tr("%s má jen %d V — je v sérii s prvkem %s: nulák jednoho vede na svorku L druhého.") % [me, roundi(u), other]
+			return _tr("%s je v sérii s prvkem %s: nulák jednoho vede na svorku L druhého.") % [me, other]
+	return ""
+
+
+## A light, or a socket with an appliance plugged in.
+static func _is_load(ctl: EditorController, dev: String) -> bool:
+	var d: PlacedDevice = ctl.inst.devices.get(dev)
+	if d == null:
+		return false
+	return d.type_id == "light" or (d.type_id == "socket" and not d.appliance.is_empty())
+
+
 ## Names the first open element on the path.
-static func _open_sentence(inst: Installation, path: Array) -> String:
+static func _open_sentence(ctl: EditorController, local: Dictionary, device_id: String, path: Array) -> String:
+	var inst: Installation = ctl.inst
 	for e: Dictionary in path:
 		if not e["open"]:
 			continue
@@ -110,10 +153,18 @@ static func _open_sentence(inst: Installation, path: Array) -> String:
 			Kind.MAIN:
 				return _tr("Hlavní vypínač je vypnutý.")
 			Kind.RCD:
+				if _faulty_appliance(inst, device_id):
+					return _tr("Chránič vybavil kvůli poruše spotřebiče v této zásuvce (průraz na kostru) — odpoj ho.")
 				return _tr("Chránič vybavil — zapni ho.")
 			Kind.BREAKER:
+				var out_node: String = Installation.PANEL_ID + "/" + str(e["el"]) + "/out"
+				var behind: Array[String] = _component(local, out_node, [], true)
+				if behind.has(BAR_N) or behind.has(BAR_PE):
+					return _tr("%s vybavil — za ním je zkrat. Najdi ho, než ho zapneš.") % CircuitBuilder.display_name(inst, e["el"])
 				return _tr("%s je vypnutý.") % CircuitBuilder.display_name(inst, e["el"])
 			Kind.SWITCH:
+				if int(e["gang"]) >= 0:
+					return _tr("%s — klapka %d je rozepnutá — přepni ji.") % [CircuitBuilder.display_name(inst, e["el"]), int(e["gang"]) + 1]
 				return _tr("%s je rozepnutý — přepni ho.") % CircuitBuilder.display_name(inst, e["el"])
 	return _unknown()
 
@@ -159,6 +210,14 @@ static func _node_device(inst: Installation, node: String) -> String:
 		return Installation.PANEL_ID
 	var c: Cable = inst.cables[w.cable_id]
 	return c.from_device if node.ends_with("/a") else c.to_device
+
+
+## The device is a socket whose plugged-in appliance has an insulation fault (L to its PE).
+static func _faulty_appliance(inst: Installation, device_id: String) -> bool:
+	var d: PlacedDevice = inst.devices.get(device_id)
+	if d == null or d.type_id != "socket" or d.appliance.is_empty():
+		return false
+	return float(Catalog.appliance(d.appliance).get("fault_r", 0.0)) > 0.0
 
 
 static func _is_loose_end(inst: Installation, node: String) -> bool:
@@ -207,7 +266,7 @@ static func _device_name(inst: Installation, device_id: String) -> String:
 
 
 static func _overload(ctl: EditorController, device_id: String) -> String:
-	var bid: String = circuit_of(ctl, device_id)
+	var bid: String = _circuit_of(ctl, device_id)
 	var b: Breaker = ctl.sim.circuit.get_element(bid) as Breaker if not bid.is_empty() else null
 	if b == null or b.heat_ratio() <= SimConstants.BREAKER_OVERLOAD_HEAT_RATIO:
 		return ""
@@ -215,16 +274,9 @@ static func _overload(ctl: EditorController, device_id: String) -> String:
 		% [CircuitBuilder.display_name(ctl.inst, bid), roundi(b.heat_ratio() * 100.0)]
 
 
-static func _has_rcd(inst: Installation) -> bool:
-	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
-		if dn["type"] == "rcd":
-			return true
-	return false
-
-
 # ---- graph ----
 
-## node -> Array of edges {to, open, el, kind}. Without DIN contacts when `with_din` is false.
+## node -> Array of edges {to, open, el, kind, gang}. Without DIN contacts when `with_din` is false.
 static func _graph(ctl: EditorController, with_din: bool) -> Dictionary:
 	var inst: Installation = ctl.inst
 	var circuit: Circuit = ctl.sim.circuit
@@ -238,7 +290,7 @@ static func _graph(ctl: EditorController, with_din: bool) -> Dictionary:
 		if sw == null or not (inst.devices[id] as PlacedDevice).type_id.begins_with("switch"):
 			continue
 		for ct: Array in _contacts(sw):
-			_edge(g, id + "/" + str(ct[0]), id + "/" + str(ct[1]), not bool(ct[2]), id, Kind.SWITCH)
+			_edge(g, id + "/" + str(ct[0]), id + "/" + str(ct[1]), not bool(ct[2]), id, Kind.SWITCH, int(ct[3]))
 	if not with_din:
 		return g
 	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
@@ -263,28 +315,29 @@ static func _graph(ctl: EditorController, with_din: bool) -> Dictionary:
 	return g
 
 
-## Every contact a switch can make: [terminal, terminal, closed] (mirrors SwitchElement.branches()).
+## Every contact a switch can make: [terminal, terminal, closed, gang] (mirrors SwitchElement.branches()).
+## The gang is the rocker index for SERIES_5 and -1 for single-rocker switches.
 static func _contacts(sw: SwitchElement) -> Array:
 	var s0: bool = sw.state[0]
 	match sw.kind:
 		SwitchElement.Kind.SINGLE_1:
-			return [["L", "1", s0]]
+			return [["L", "1", s0, -1]]
 		SwitchElement.Kind.SERIES_5:
-			return [["L", "1", s0], ["L", "2", sw.state[1]]]
+			return [["L", "1", s0, 0], ["L", "2", sw.state[1], 1]]
 		SwitchElement.Kind.STAIR_6:
-			return [["C", "1", not s0], ["C", "2", s0]]
+			return [["C", "1", not s0, -1], ["C", "2", s0, -1]]
 		SwitchElement.Kind.CROSS_7:
-			return [["A1", "B1", not s0], ["A2", "B2", not s0], ["A1", "B2", s0], ["A2", "B1", s0]]
+			return [["A1", "B1", not s0, -1], ["A2", "B2", not s0, -1], ["A1", "B2", s0, -1], ["A2", "B1", s0, -1]]
 	return []
 
 
-static func _edge(g: Dictionary, a: String, b: String, open: bool, el: String, kind: Kind) -> void:
+static func _edge(g: Dictionary, a: String, b: String, open: bool, el: String, kind: Kind, gang: int = -1) -> void:
 	if not g.has(a):
 		g[a] = []
 	if not g.has(b):
 		g[b] = []
-	(g[a] as Array).append({"to": b, "open": open, "el": el, "kind": kind})
-	(g[b] as Array).append({"to": a, "open": open, "el": el, "kind": kind})
+	(g[a] as Array).append({"to": b, "open": open, "el": el, "kind": kind, "gang": gang})
+	(g[b] as Array).append({"to": a, "open": open, "el": el, "kind": kind, "gang": gang})
 
 
 ## 0-1 BFS (closed edge costs 0, open edge 1; open edges only when `use_open`).
@@ -320,15 +373,15 @@ static func _search(g: Dictionary, start: String, goal: String, use_open: bool, 
 	return {"found": true, "cost": dist[goal], "path": path}
 
 
-## Nodes reachable from `start` over all edges (open or closed), nearest first.
-static func _component(g: Dictionary, start: String, blocked: Array[String]) -> Array[String]:
+## Nodes reachable from `start` over all edges (only closed ones when `closed_only`), nearest first.
+static func _component(g: Dictionary, start: String, blocked: Array[String], closed_only: bool = false) -> Array[String]:
 	var seen: Dictionary = {start: true}
 	var out: Array[String] = [start]
 	var i: int = 0
 	while i < out.size():
 		for e: Dictionary in g.get(out[i], []):
 			var v: String = e["to"]
-			if not seen.has(v) and not blocked.has(v):
+			if not seen.has(v) and not blocked.has(v) and not (closed_only and bool(e["open"])):
 				seen[v] = true
 				out.append(v)
 		i += 1

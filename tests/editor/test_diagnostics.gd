@@ -30,6 +30,41 @@ func _disconnect(ctl: EditorController, device_id: String, end_id: String) -> vo
 	ctl.tick(0.1)
 
 
+## Moves a connected conductor end to another point of the same device (main switch off meanwhile).
+func _move(ctl: EditorController, device_id: String, end_id: String, point: String) -> void:
+	var b: AcceptanceBuilder = AcceptanceBuilder.new(ctl)
+	b.main_switch(false)
+	ctl.open_detail(device_id)
+	DetailController.new(ctl, device_id).click_connected_end(end_id)
+	ctl.close_detail()
+	assert_true(b.wire(device_id, end_id, point), "moved %s to %s" % [end_id, point])
+	b.main_switch(true)
+	ctl.tick(0.1)
+
+
+## Adds a switch_5 and a second light on its gang 2 (behind the hallway box). Returns {sw5, l2, w2}.
+func _add_switch5_light(ctl: EditorController, ids: Dictionary) -> Dictionary:
+	var b: AcceptanceBuilder = AcceptanceBuilder.new(ctl)
+	b.main_switch(false)
+	var box: String = ids["box"]
+	var sw5: String = b.place("switch_5", Vector2(4.0, 3.4))
+	var l2: String = b.place("light", Vector2(4.0, 1.5))
+	var w2: String = b.add_wago(box)
+	var c5: String = b.cable("cyky_4x1_5", box, sw5)
+	var cl2: String = b.cable("cyky_3x1_5", box, l2)
+	var c_feed: String = _cable_between(ctl, Installation.PANEL_ID, box)
+	var wl: String = ctl.inst.connections[c_feed + ".L/b"]
+	var wn: String = ctl.inst.connections[c_feed + ".N/b"]
+	var ok: bool = b.wire_cores(box, c5, "a", {"L1": wl, "L3": w2}) \
+		and b.wire_cores(sw5, c5, "b", {"L1": sw5 + "/L", "L2": sw5 + "/1", "L3": sw5 + "/2"}) \
+		and b.wire_cores(box, cl2, "a", {"L": w2, "N": wn}) \
+		and b.wire_cores(l2, cl2, "b", {"L": l2 + "/L", "N": l2 + "/N"})
+	assert_true(ok and sw5 != "" and l2 != "", "switch_5 + light 2 wired")
+	b.main_switch(true)
+	ctl.tick(0.1)
+	return {"sw5": sw5, "l2": l2, "w2": w2}
+
+
 func _name(ctl: EditorController, id: String) -> String:
 	return CircuitBuilder.display_name(ctl.inst, id)
 
@@ -218,3 +253,87 @@ func test_circuit_of() -> void:
 	var c_lt: String = _cable_between(ctl, ids["box"], ids["light"])
 	_disconnect(ctl, ids["box"], c_lt + ".L/a")
 	assert_eq(Diagnostics.circuit_of(ctl, ids["light"]), "", "unreachable light has no circuit")
+
+
+func test_diagnose_switch5_names_rocker() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var extra: Dictionary = _add_switch5_light(ctl, setup[1])
+	var sentence: String = "%s — klapka 2 je rozepnutá — přepni ji." % _name(ctl, extra["sw5"])
+	assert_eq(Diagnostics.explain(ctl, extra["l2"]), [sentence] as Array[String])
+	ctl.toggle_switch(extra["sw5"], 0)  # the wrong rocker
+	ctl.tick(0.1)
+	assert_eq(Diagnostics.explain(ctl, extra["l2"]), [sentence] as Array[String], "still rocker 2")
+	ctl.toggle_switch(extra["sw5"], 1)
+	ctl.tick(0.1)
+	assert_eq(Diagnostics.explain(ctl, extra["l2"]), ["Funguje."] as Array[String])
+
+
+func test_diagnose_lights_in_series_not_working() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var ids: Dictionary = setup[1]
+	var extra: Dictionary = _add_switch5_light(ctl, ids)
+	var c_lt: String = _cable_between(ctl, ids["box"], ids["light"])
+	_move(ctl, ids["box"], c_lt + ".N/a", extra["w2"])
+	var u1: int = roundi(float(ctl.device_state(ids["light"])["voltage"]))
+	assert_true(u1 > 50 and u1 < 200, "half voltage %d" % u1)
+	var l1_name: String = _name(ctl, ids["light"])
+	var l2_name: String = _name(ctl, extra["l2"])
+	assert_eq(Diagnostics.explain(ctl, ids["light"]), ["%s má jen %d V — je v sérii s prvkem %s: nulák jednoho vede na svorku L druhého." \
+		% [l1_name, u1, l2_name]] as Array[String])
+	var u2: int = roundi(float(ctl.device_state(extra["l2"])["voltage"]))
+	assert_eq(Diagnostics.explain(ctl, extra["l2"]), ["%s má jen %d V — je v sérii s prvkem %s: nulák jednoho vede na svorku L druhého." \
+		% [l2_name, u2, l1_name]] as Array[String])
+
+
+func test_diagnose_faulty_appliance_trips_rcd() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var k1: String = (setup[1] as Dictionary)["k1"]
+	ctl.set_appliance(k1, "washer_faulty")
+	ctl.tick(0.1)
+	ctl.tick(0.1)
+	assert_true(not bool(ctl.device_state("fi1")["closed"]), "RCD tripped by the faulty washer")
+	var lines: Array[String] = Diagnostics.explain(ctl, k1)
+	assert_eq(lines[0], "Chránič vybavil kvůli poruše spotřebiče v této zásuvce (průraz na kostru) — odpoj ho.", _joined(lines))
+	assert_eq(Diagnostics.explain(ctl, (setup[1] as Dictionary)["k2"])[0], "Chránič vybavil — zapni ho.", "other sockets")
+
+
+func test_diagnose_neutral_on_pe_without_rcd_on_circuit() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var k3: String = (setup[1] as Dictionary)["k3"]
+	var p: String = Installation.PANEL_ID + "/"
+	# the hallway stays behind the RCD but will return its N past it: keep it off so the RCD stays in
+	ctl.toggle_switch((setup[1] as Dictionary)["s1"])
+	ctl.tick(0.1)
+	# B16 and the N bar fed straight from the main switch, bypassing the RCD
+	for link: Array in [["fi1/L_out", "b16_1/in", "hv1/L_out"], ["fi1/N_out", "bar.N", "hv1/N_out"]]:
+		var jumper_end: String = ""
+		for end: String in ctl.inst.connections:
+			var other: String = end.get_slice("/", 0) + ("/b" if end.ends_with("/a") else "/a")
+			if ctl.inst.connections[end] == p + str(link[0]) and ctl.inst.connections.get(other, "") == p + str(link[1]):
+				jumper_end = end
+		assert_true(jumper_end != "", "jumper %s found" % str(link))
+		_move(ctl, Installation.PANEL_ID, jumper_end, p + str(link[2]))
+	var c3: String = _cable_between(ctl, (setup[1] as Dictionary)["k2"], k3)
+	_move(ctl, k3, c3 + ".PE/b", k3 + "/N")  # N joined to PE at k3, N bar still connected
+	ctl.set_appliance(k3, "lamp")
+	ctl.tick(0.1)
+	assert_true(bool(ctl.device_state("fi1")["closed"]), "RCD not involved")
+	assert_eq(Diagnostics.explain(ctl, k3), ["Funguje."] as Array[String], "no RCD on this circuit: the lamp works")
+	_disconnect(ctl, k3, c3 + ".N/b")  # now the N terminal only reaches PE
+	var lines: Array[String] = Diagnostics.explain(ctl, k3)
+	assert_eq(lines[0], "Nulák je spojený s PE — patří na lištu N, ne na PE.", _joined(lines))
+
+
+func test_diagnose_breaker_tripped_by_short() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var ids: Dictionary = setup[1]
+	var c3: String = _cable_between(ctl, ids["k2"], ids["k3"])
+	_move(ctl, ids["k3"], c3 + ".N/b", ids["k3"] + "/L")
+	assert_true(not bool(ctl.device_state("b16_1")["closed"]), "B16 tripped on the short")
+	var lines: Array[String] = Diagnostics.explain(ctl, ids["k1"])
+	assert_eq(lines[0], "Jistič B16 vybavil — za ním je zkrat. Najdi ho, než ho zapneš.", _joined(lines))
