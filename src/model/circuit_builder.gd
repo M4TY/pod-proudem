@@ -1,0 +1,164 @@
+class_name CircuitBuilder
+extends RefCounted
+## Converts an Installation model into a simulation Circuit.
+
+const FAULT_ELEMENT_SUFFIX: String = ".fault"
+const APPLIANCE_ELEMENT_SUFFIX: String = ".appliance"
+
+
+static func build(inst: Installation) -> Circuit:
+	var c: Circuit = Circuit.new()
+	for wid: String in inst.wires:
+		var w: Wire = inst.wires[wid]
+		c.add(Conductor.new(w.id, w.end_a(), w.end_b(), w.section, w.length))
+	for end: String in inst.connections:
+		c.connect_terminals(end, inst.connections[end])
+	for id: String in inst.devices:
+		var d: PlacedDevice = inst.devices[id]
+		match d.type_id:
+			"socket":
+				_add_socket(c, d)
+			"light":
+				c.add(Load.new(d.id, d.id + "/L", d.id + "/N", 60.0))
+			"switch_1":
+				_add_switch(c, d, SwitchElement.Kind.SINGLE_1)
+			"switch_5":
+				_add_switch(c, d, SwitchElement.Kind.SERIES_5)
+			"switch_6":
+				_add_switch(c, d, SwitchElement.Kind.STAIR_6)
+			"switch_7":
+				_add_switch(c, d, SwitchElement.Kind.CROSS_7)
+			"panel":
+				_add_panel(c, d)
+	return c
+
+
+static func _add_socket(c: Circuit, d: PlacedDevice) -> void:
+	if d.appliance.is_empty():
+		return
+	var spec: Dictionary = Catalog.appliance(d.appliance)
+	if spec.is_empty():
+		return
+	c.add(Load.new(d.id + APPLIANCE_ELEMENT_SUFFIX, d.id + "/L", d.id + "/N", spec["power"]))
+	if float(spec["fault_r"]) > 0.0:
+		c.add(Resistor.new(d.id + FAULT_ELEMENT_SUFFIX, d.id + "/L", d.id + "/PE", spec["fault_r"]))
+
+
+static func _add_switch(c: Circuit, d: PlacedDevice, kind: SwitchElement.Kind) -> void:
+	var sw: SwitchElement = SwitchElement.new(d.id, kind)
+	c.add(sw)
+	for t: String in Catalog.device(d.type_id)["terminals"]:
+		c.connect_terminals(d.id + "/" + t, sw.terminal(t))
+
+
+static func _add_panel(c: Circuit, d: PlacedDevice) -> void:
+	var grid: GridSource = GridSource.new("panel.grid")
+	c.add(grid)
+	c.connect_terminals("panel.grid.L", "panel/supply.L")
+	c.connect_terminals("panel.grid.PEN", "panel/supply.PEN")
+	for dn: Dictionary in d.din:
+		var id: String = dn["id"]
+		var p: String = d.id + "/" + id + "/"
+		match dn["type"]:
+			"main_switch":
+				for pole: String in ["l", "n"]:
+					var sw: SwitchElement = SwitchElement.new(id + "." + pole, SwitchElement.Kind.SINGLE_1)
+					sw.toggle()  # closed
+					c.add(sw)
+					var up: String = pole.to_upper()
+					c.connect_terminals(p + up + "_in", sw.terminal("L"))
+					c.connect_terminals(p + up + "_out", sw.terminal("1"))
+			"rcd":
+				var rcd: Rcd = Rcd.new(id, 40.0, 0.03)
+				c.add(rcd)
+				for t: String in Catalog.din("rcd")["terminals"]:
+					c.connect_terminals(p + t, id + "." + t)
+			"breaker_b10", "breaker_b16":
+				var b: Breaker = Breaker.new(id, float(Catalog.din(dn["type"])["rating"]))
+				c.add(b)
+				c.connect_terminals(p + "in", b.id + ".in")
+				c.connect_terminals(p + "out", b.id + ".out")
+
+
+## Human-readable (Czech) name of a simulation element id, for events and messages.
+static func display_name(inst: Installation, sim_id: String) -> String:
+	var panel: PlacedDevice = inst.devices.get(Installation.PANEL_ID)
+	if panel != null:
+		for dn: Dictionary in panel.din:
+			var did: String = dn["id"]
+			match dn["type"]:
+				"breaker_b10", "breaker_b16":
+					if sim_id == did:
+						var base: String = _tr("Jistič B10") if dn["type"] == "breaker_b10" else _tr("Jistič B16")
+						var rank: int = _din_rank(panel, dn)
+						return base if rank == 1 else "%s (%d)" % [base, rank]
+				"rcd":
+					if sim_id == did:
+						return _tr("Chránič")
+				"main_switch":
+					if sim_id == did + ".l" or sim_id == did + ".n":
+						return _tr("Hlavní vypínač")
+	if inst.wires.has(sim_id):
+		var w: Wire = inst.wires[sim_id]
+		if w.cable_id.is_empty():
+			return _tr("Propojka v rozvodnici")
+		var cable: Cable = inst.cables[w.cable_id]
+		return "%s %s – %s" % [_tr("Kabel"), w.cable_id.trim_prefix("c"), _device_name(inst, cable.to_device)]
+	var dev_id: String = sim_id
+	var suffix: String = ""
+	for s: String in [APPLIANCE_ELEMENT_SUFFIX, FAULT_ELEMENT_SUFFIX]:
+		if sim_id.ends_with(s):
+			dev_id = sim_id.trim_suffix(s)
+			suffix = s
+	if inst.devices.has(dev_id) and dev_id != Installation.PANEL_ID:
+		var d: PlacedDevice = inst.devices[dev_id]
+		if suffix.is_empty():
+			if d.type_id == "light" or d.type_id == "socket" or d.type_id.begins_with("switch"):
+				return _device_name(inst, dev_id)
+		elif d.type_id == "socket" and not d.appliance.is_empty():
+			var spec: Dictionary = Catalog.appliance(d.appliance)
+			return "%s %s %s" % [spec["name"], _tr("v zásuvce"), _ordinal(inst, d)]
+	return sim_id
+
+
+static func _device_name(inst: Installation, dev_id: String) -> String:
+	var d: PlacedDevice = inst.devices[dev_id]
+	match d.type_id:
+		"panel":
+			return _tr("Rozvodnice")
+		"light":
+			return "%s %s" % [_tr("Světlo"), _ordinal(inst, d)]
+		"socket":
+			return "%s %s" % [_tr("Zásuvka"), _ordinal(inst, d)]
+		"junction_box":
+			return "%s %s" % [_tr("Odbočná krabice"), _ordinal(inst, d)]
+	if d.type_id.begins_with("switch"):
+		return "%s %s" % [_tr("Vypínač"), _ordinal(inst, d)]
+	return dev_id
+
+
+## 1-based position among devices of the same family (all switches count together).
+static func _ordinal(inst: Installation, d: PlacedDevice) -> String:
+	var n: int = 0
+	var is_switch: bool = d.type_id.begins_with("switch")
+	for id: String in inst.devices:
+		var o: PlacedDevice = inst.devices[id]
+		if o.type_id == d.type_id or (is_switch and o.type_id.begins_with("switch")):
+			n += 1
+		if o == d:
+			return str(n)
+	return str(n)
+
+
+static func _din_rank(panel: PlacedDevice, dn: Dictionary) -> int:
+	var n: int = 0
+	for o: Dictionary in panel.din:
+		if o["type"] == dn["type"]:
+			n += 1
+		if o["id"] == dn["id"]:
+			return n
+	return n
+
+
+static func _tr(s: String) -> String:
+	return TranslationServer.translate(s)
