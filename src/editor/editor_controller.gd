@@ -381,6 +381,25 @@ func cable_state(cable_id: String) -> int:
 	return CableState.LIVE if live else CableState.DEAD
 
 
+## Cheap fingerprint of everything a measurement or diagnosis depends on: the model revision plus
+## the discrete simulation states (switch positions, breaker/RCD contacts, appliances on/off,
+## damaged conductors). Changes on wiring edits, toggles and protection trips alike.
+func state_signature() -> int:
+	var parts: PackedStringArray = PackedStringArray([str(inst.revision)])
+	for e: Element in sim.circuit.elements:
+		if e is SwitchElement:
+			parts.append("%s=%s" % [e.id, str((e as SwitchElement).state)])
+		elif e is Breaker:
+			parts.append("%s=%s" % [e.id, (e as Breaker).closed])
+		elif e is Rcd:
+			parts.append("%s=%s" % [e.id, (e as Rcd).closed])
+		elif e is Load:
+			parts.append("%s=%s" % [e.id, (e as Load).on])
+		elif e is Conductor and (e as Conductor).damaged:
+			parts.append(e.id + "=damaged")
+	return "|".join(parts).hash()
+
+
 ## Hover text over a cable in the plan: the largest core current and the highest voltage of a core
 ## against the house floor (LOCAL_EARTH). "" for an unknown cable.
 func cable_hover_text(cable_id: String) -> String:

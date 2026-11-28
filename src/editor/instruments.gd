@@ -75,11 +75,9 @@ static func voltmeter(ctl: EditorController, a: String, b: String) -> Dictionary
 
 
 static func ohmmeter(ctl: EditorController, a: String, b: String) -> Dictionary:
-	var sol: Solution = _solution(ctl)
-	var earth: float = sol.voltage(SimConstants.LOCAL_EARTH)
-	for p: String in [a, b]:
-		if absf(sol.voltage(p) - earth) > SimConstants.DEAD_VOLTAGE:
-			return _res(false, 0.0, _tr("Pod napětím!"), _tr("Ohmmetrem měř jen bez napětí — vypni jistič."))
+	var refusal: Dictionary = ohm_refusal(ctl, a, b)
+	if not refusal.is_empty():
+		return refusal
 	var copy: Circuit = CircuitBuilder.build(ctl.inst)
 	for e: Element in copy.elements.duplicate():
 		# no supply and no earth return paths (house.ground, panel.electrode): only the probes reference EARTH
@@ -99,6 +97,17 @@ static func ohmmeter(ctl: EditorController, a: String, b: String) -> Dictionary:
 		r = INF
 	var note: String = _tr("Mezi hroty není vodivé spojení.") if is_inf(r) else ""
 	return _res(true, r, format_resistance(r), note)
+
+
+## The ohmmeter's refusal when a probe sits on a live point ({} when both are dead). Cheap: only
+## reads the current solution, no circuit copy.
+static func ohm_refusal(ctl: EditorController, a: String, b: String) -> Dictionary:
+	var sol: Solution = _solution(ctl)
+	var earth: float = sol.voltage(SimConstants.LOCAL_EARTH)
+	for p: String in [a, b]:
+		if absf(sol.voltage(p) - earth) > SimConstants.DEAD_VOLTAGE:
+			return _res(false, 0.0, _tr("Pod napětím!"), _tr("Ohmmetrem měř jen bez napětí — vypni jistič."))
+	return {}
 
 
 ## Clamp around a single core.

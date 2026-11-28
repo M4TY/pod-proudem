@@ -196,3 +196,57 @@ func test_cable_hover_text() -> void:
 	assert_true(text.begins_with("max. proud "), text)
 	assert_true(text.contains(" · napětí 2"), text)
 	assert_eq(ctl.cable_hover_text("nope"), "")
+
+
+func test_state_signature_follows_toggles_and_trips() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var ids: Dictionary = setup[1]
+	var sig: int = ctl.state_signature()
+	assert_eq(ctl.state_signature(), sig, "stable without changes")
+	ctl.toggle_din("b10_1")
+	assert_true(ctl.state_signature() != sig, "breaker toggle")
+	sig = ctl.state_signature()
+	ctl.toggle_switch(ids["s1"])
+	assert_true(ctl.state_signature() != sig, "switch toggle")
+	sig = ctl.state_signature()
+	ctl.set_appliance(ids["k1"], "kettle")
+	ctl.tick(0.1)
+	assert_true(ctl.state_signature() != sig, "appliance plugged in")
+	sig = ctl.state_signature()
+	(ctl.sim.circuit.get_element("b16_1") as Breaker).trip()
+	assert_true(ctl.state_signature() != sig, "protection trip")
+
+
+func test_diagnosis_changes_with_breaker() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var light: String = (setup[1] as Dictionary)["light"]
+	var before: Array[String] = Diagnostics.explain(ctl, light)
+	var sig: int = ctl.state_signature()
+	ctl.toggle_din("b10_1")
+	ctl.tick(0.1)
+	assert_true(ctl.state_signature() != sig, "the inspector sees the change")
+	var after: Array[String] = Diagnostics.explain(ctl, light)
+	assert_true(after != before, "the diagnosis differs")
+	ctl.toggle_din("b10_1")
+	ctl.tick(0.1)
+	assert_eq(Diagnostics.explain(ctl, light), before, "back on -> the old verdict returns")
+
+
+func test_ohmmeter_refuses_live_after_cached_dead_reading() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var k1: String = (setup[1] as Dictionary)["k1"]
+	ctl.toggle_din("b16_1")
+	ctl.tick(0.1)
+	var dc: DetailController = _detail(ctl, k1, DetailController.DetailMode.OHMMETER)
+	dc.probe(k1 + "/L")
+	dc.probe(k1 + "/N")
+	assert_true(dc.reading["ok"], "dead circuit measures")
+	dc.refresh_reading()
+	assert_true(dc.reading["ok"], "cached reading reused")
+	ctl.toggle_din("b16_1")
+	ctl.tick(0.1)
+	dc.refresh_reading()
+	assert_eq(dc.reading["text"], "Pod napětím!", "live check runs on every refresh")

@@ -19,6 +19,8 @@ var mode: int = DetailMode.WIRE
 var probe_a: String = ""  # red probe (the only one for the tester)
 var probe_b: String = ""  # black probe
 var reading: Dictionary = {}  # last Instruments result, {} = nothing measured yet
+var _ohm_cache: Dictionary = {}  # last full ohmmeter result
+var _ohm_key: String = ""  # probes + ctl.state_signature() the cache belongs to
 
 
 func _init(ctl_: EditorController, device_id_: String) -> void:
@@ -287,7 +289,20 @@ func refresh_reading() -> void:
 				reading = Instruments.voltmeter(ctl, probe_a, probe_b)
 		DetailMode.OHMMETER:
 			if not probe_b.is_empty():
-				reading = Instruments.ohmmeter(ctl, probe_a, probe_b)
+				reading = _ohm_reading()
+
+
+## Ohmmeter on the current probes: the live-voltage refusal is checked every time, the circuit
+## copy is solved again only when the probes or the circuit state changed.
+func _ohm_reading() -> Dictionary:
+	var refusal: Dictionary = Instruments.ohm_refusal(ctl, probe_a, probe_b)
+	if not refusal.is_empty():
+		return refusal
+	var key: String = "%s|%s|%d" % [probe_a, probe_b, ctl.state_signature()]
+	if key != _ohm_key:
+		_ohm_key = key
+		_ohm_cache = Instruments.ohmmeter(ctl, probe_a, probe_b)
+	return _ohm_cache
 
 
 # ---- equipment ----

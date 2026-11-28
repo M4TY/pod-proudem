@@ -10,6 +10,7 @@ const COL_WORKS := Color(0.45, 0.9, 0.5)
 const COL_FAULT := Color(1.0, 0.62, 0.25)
 const VERDICT_SIZE: int = 24
 const REASON_SIZE: int = 20
+const DIAG_REFRESH_MS: int = 250  # a shown diagnosis is re-checked this often
 
 var ctl: EditorController
 var _content: VBoxContainer
@@ -18,6 +19,8 @@ var _built_key: String = "?"
 var _live: Array[Dictionary] = []  # {node: Control, fn: Callable} refreshed every frame
 var _diag_box: VBoxContainer = null  # "Proč to nefunguje?" results of the selected light/socket
 var _diag_for: String = ""  # device whose diagnosis is shown ("" = none)
+var _diag_sig: int = 0  # ctl.state_signature() the shown diagnosis was made for
+var _diag_checked_ms: int = 0
 
 
 func setup(ctl_: EditorController) -> void:
@@ -42,6 +45,7 @@ func refresh() -> void:
 		_rebuild()
 	for item: Dictionary in _live:
 		(item["fn"] as Callable).call(item["node"])
+	_recheck_diagnosis()
 	_price.text = tr("Cena instalace: %s Kč") % _money(ctl.inst.total_price())
 
 
@@ -136,7 +140,21 @@ func diagnose() -> void:
 	_fill_diagnosis()
 
 
+## A shown diagnosis follows the circuit: toggles, trips and appliances do not bump the model
+## revision, so the state signature is compared on a short timer and the sentences redone on change.
+func _recheck_diagnosis() -> void:
+	if _diag_for.is_empty() or _diag_box == null:
+		return
+	var now: int = Time.get_ticks_msec()
+	if now - _diag_checked_ms < DIAG_REFRESH_MS:
+		return
+	_diag_checked_ms = now
+	if ctl.state_signature() != _diag_sig:
+		_fill_diagnosis()
+
+
 func _fill_diagnosis() -> void:
+	_diag_sig = ctl.state_signature()
 	for ch: Node in _diag_box.get_children():
 		ch.queue_free()
 	var lines: Array[String] = Diagnostics.explain(ctl, _diag_for)
