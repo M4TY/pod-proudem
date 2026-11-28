@@ -1,0 +1,242 @@
+class_name DetailController
+extends RefCounted
+## Pure-logic wiring of individual conductors inside a junction box, device or the panel.
+## The detail screen only draws layout() and forwards clicks here.
+
+const MARGIN: float = 0.02
+const POINT_ROW_SIZE: int = 6
+const END_Y: float = 0.9
+const END_STEP: float = 0.06
+const END_GROUP_GAP: float = 0.03
+
+var ctl: EditorController
+var device_id: String = ""
+var selected_end: String = ""
+
+
+func _init(ctl_: EditorController, device_id_: String) -> void:
+	ctl = ctl_
+	device_id = device_id_
+
+
+# ---- layout ----
+
+func layout() -> Dictionary:
+	var inst: Installation = ctl.inst
+	var din: Array[Dictionary] = []
+	var points: Array[Dictionary] = []
+	if device_id == Installation.PANEL_ID:
+		_layout_panel(points, din)
+	else:
+		_layout_rows(points)
+	return {"points": points, "ends": _layout_ends(), "din": din}
+
+
+func _clamp(p: Vector2) -> Vector2:
+	return Vector2(clampf(p.x, MARGIN, 1.0 - MARGIN), clampf(p.y, MARGIN, 1.0 - MARGIN))
+
+
+func _point(id: String, label: String, pos: Vector2, kind: String, capacity: int) -> Dictionary:
+	return {"id": id, "label": label, "pos": _clamp(pos), "kind": kind, "used": _used(id), "capacity": capacity}
+
+
+func _used(point: String) -> int:
+	var n: int = 0
+	for end: String in ctl.inst.connections:
+		if ctl.inst.connections[end] == point:
+			n += 1
+	return n
+
+
+func _layout_rows(points: Array[Dictionary]) -> void:
+	var ids: Array[String] = ctl.inst.points_of(device_id)
+	var rows: int = ceili(float(ids.size()) / POINT_ROW_SIZE)
+	for r: int in rows:
+		var in_row: int = mini(POINT_ROW_SIZE, ids.size() - r * POINT_ROW_SIZE)
+		for i: int in in_row:
+			var id: String = ids[r * POINT_ROW_SIZE + i]
+			var pos: Vector2 = Vector2((i + 1.0) / (in_row + 1.0), 0.12 + 0.16 * r)
+			points.append(_device_point(id, pos))
+
+
+## Point for a device terminal or wago (not panel specials).
+func _device_point(id: String, pos: Vector2) -> Dictionary:
+	var rest: String = id.trim_prefix(device_id + "/")
+	var wago: String = _wago_type(rest)
+	if wago != "":
+		return _point(id, "WAGO %d" % int(Catalog.wago(wago)["slots"]), pos, "wago", int(Catalog.wago(wago)["slots"]))
+	return _point(id, rest, pos, "terminal", Catalog.TERMINAL_CAPACITY)
+
+
+func _wago_type(wago_id: String) -> String:
+	for wg: Dictionary in (ctl.inst.devices[device_id] as PlacedDevice).wagos:
+		if wg["id"] == wago_id:
+			return wg["type"]
+	return ""
+
+
+func _layout_panel(points: Array[Dictionary], din: Array[Dictionary]) -> void:
+	var panel: PlacedDevice = ctl.inst.devices[device_id]
+	var p: String = device_id + "/"
+	points.append(_point(p + "supply.L", tr("Přívod L"), Vector2(0.06, 0.1), "supply", Catalog.TERMINAL_CAPACITY))
+	points.append(_point(p + "supply.PEN", tr("Přívod PEN"), Vector2(0.06, 0.22), "supply", Catalog.TERMINAL_CAPACITY))
+	points.append(_point(p + "bar.N", tr("Lišta N"), Vector2(0.7, 0.68), "bar", -1))
+	points.append(_point(p + "bar.PE", tr("Lišta PE"), Vector2(0.7, 0.78), "bar", -1))
+	for i: int in panel.wagos.size():
+		var wg: Dictionary = panel.wagos[i]
+		var slots: int = int(Catalog.wago(wg["type"])["slots"])
+		var pos: Vector2 = Vector2(0.94 - 0.04 * (i / 8), 0.08 + 0.07 * (i % 8))
+		points.append(_point(p + str(wg["id"]), "WAGO %d" % slots, pos, "wago", slots))
+	var cell: float = 0.65 / maxi(panel.din.size(), 1)
+	for i: int in panel.din.size():
+		var dn: Dictionary = panel.din[i]
+		var cx: float = 0.15 + cell * (i + 0.5)
+		var did: String = dn["id"]
+		var label: String = _din_label(dn["type"])
+		var state: Dictionary = ctl.device_state(did)
+		din.append({"id": did, "type": dn["type"], "label": label, "pos": _clamp(Vector2(cx, 0.45)), "closed": bool(state.get("closed", true))})
+		var ins: Array[String] = []
+		var outs: Array[String] = []
+		for t: String in Catalog.din(dn["type"])["terminals"]:
+			if t.ends_with("in"):
+				ins.append(t)
+			else:
+				outs.append(t)
+		var off: float = minf(0.04, cell / 3.0)
+		for group: Array in [[ins, 0.35], [outs, 0.55]]:
+			var names: Array[String] = group[0]
+			for j: int in names.size():
+				var pos: Vector2 = Vector2(cx + (j - (names.size() - 1) / 2.0) * off, group[1])
+				points.append(_point(p + did + "/" + names[j], "%s %s" % [label, names[j]], pos, "terminal", Catalog.TERMINAL_CAPACITY))
+
+
+func _din_label(type_id: String) -> String:
+	match type_id:
+		"main_switch":
+			return tr("Hlavní vypínač")
+		"rcd":
+			return tr("Chránič")
+		"breaker_b10":
+			return "B10"
+		"breaker_b16":
+			return "B16"
+	return type_id
+
+
+func _layout_ends() -> Array[Dictionary]:
+	var inst: Installation = ctl.inst
+	var ids: Array[String] = inst.ends_at(device_id)
+	var group_of: Dictionary = {}  # group key -> Array[String]
+	for end: String in ids:
+		var w: Wire = inst.wires[end.get_slice("/", 0)]
+		var key: String = w.cable_id if not w.cable_id.is_empty() else "jumper"
+		if not group_of.has(key):
+			group_of[key] = []
+		(group_of[key] as Array).append(end)
+	var gaps: float = END_GROUP_GAP * maxi(group_of.size() - 1, 0)
+	var step: float = minf(END_STEP, (1.0 - 2.0 * MARGIN - 0.04 - gaps) / maxi(ids.size(), 1))
+	var x: float = MARGIN + 0.02
+	var out: Array[Dictionary] = []
+	for key: String in group_of:
+		for end: String in group_of[key]:
+			var w: Wire = inst.wires[end.get_slice("/", 0)]
+			out.append({
+				"id": end,
+				"label": _end_label(end, w),
+				"color": w.color,
+				"pos": _clamp(Vector2(x, END_Y)),
+				"connected_to": str(inst.connections.get(end, "")),
+			})
+			x += step
+		x += END_GROUP_GAP
+	return out
+
+
+func _end_label(end: String, w: Wire) -> String:
+	var side: String = end.get_slice("/", 1)
+	if w.cable_id.is_empty():
+		return tr("propojka") + " · " + side
+	var c: Cable = ctl.inst.cables[w.cable_id]
+	var other: String = c.to_device if side == "a" else c.from_device
+	var core: String = w.id.substr(w.id.find(".") + 1)
+	return "%s %s · %s" % [tr("kabel k"), _device_name(other), core]
+
+
+func _device_name(id: String) -> String:
+	var name: String = CircuitBuilder.display_name(ctl.inst, id)
+	if name == id:
+		var d: PlacedDevice = ctl.inst.devices[id]
+		name = str(Catalog.device(d.type_id).get("name", id))
+	return name
+
+
+# ---- clicks ----
+
+func click_end(end_id: String) -> void:
+	if not ctl.inst.wires.has(end_id.get_slice("/", 0)):
+		return
+	if ctl.inst.connections.has(end_id):
+		click_connected_end(end_id)
+		return
+	selected_end = "" if selected_end == end_id else end_id
+
+
+func click_point(point_id: String) -> void:
+	if selected_end.is_empty():
+		return
+	ctl.message = ctl.inst.connect_wire(selected_end, point_id)
+	selected_end = ""
+
+
+func click_connected_end(end_id: String) -> void:
+	ctl.inst.disconnect_wire(end_id)
+	selected_end = ""
+	ctl.message = ""
+
+
+# ---- equipment ----
+
+func add_wago(type: String) -> void:
+	_report(ctl.inst.add_wago(device_id, type) != "", tr("Sem WAGO přidat nejde."))
+
+
+func add_din(type: String) -> void:
+	if _panel_only():
+		_report(ctl.inst.add_din(type) != "", tr("Takový přístroj neexistuje."))
+
+
+func remove_din(id: String) -> void:
+	if _panel_only():
+		ctl.inst.remove_din(id)
+		ctl.message = ""
+
+
+func add_jumper(color: Color) -> void:
+	if _panel_only():
+		ctl.inst.add_jumper(color)
+		ctl.message = ""
+
+
+func insert_typical() -> void:
+	if _panel_only():
+		ctl.inst.insert_typical_panel()
+		ctl.message = ""
+
+
+func _panel_only() -> bool:
+	if device_id == Installation.PANEL_ID:
+		return true
+	ctl.message = tr("Tohle jde jen v rozvodnici.")
+	return false
+
+
+func _report(ok: bool, failure: String) -> void:
+	ctl.message = "" if ok else failure
+
+
+# ---- state ----
+
+## True when the point or wire end carries more than LIVE_VOLTAGE against earth.
+func live(point_or_end: String) -> bool:
+	var sol: Solution = ctl.sim.solution
+	return sol != null and absf(sol.voltage(point_or_end)) >= SimConstants.LIVE_VOLTAGE
