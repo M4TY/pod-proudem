@@ -25,10 +25,11 @@ func mark_dirty() -> void:
 	_dirty = true
 
 
-## Replaces the circuit, carrying over runtime state of elements with the same id and type. Time is kept.
-func replace_circuit(c: Circuit) -> void:
-	for e in c.elements:
-		var old: Element = circuit.get_element(e.id)
+## Copies runtime state (switch/breaker/RCD positions, heat, damage, load on/off) from `src` onto the
+## elements of `dst` that have the same id and type.
+static func copy_state(src: Circuit, dst: Circuit) -> void:
+	for e in dst.elements:
+		var old: Element = src.get_element(e.id)
 		if old == null or old.get_script() != e.get_script():
 			continue
 		if e is Breaker:
@@ -44,6 +45,11 @@ func replace_circuit(c: Circuit) -> void:
 				(e as SwitchElement).state = (old as SwitchElement).state.duplicate()
 		elif e is Load:
 			(e as Load).on = (old as Load).on
+
+
+## Replaces the circuit, carrying over runtime state of elements with the same id and type. Time is kept.
+func replace_circuit(c: Circuit) -> void:
+	Simulator.copy_state(circuit, c)
 	var kept: Dictionary = {}
 	for id: String in _overloaded:
 		var el: Element = c.get_element(id)
