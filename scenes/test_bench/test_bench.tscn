@@ -1,8 +1,8 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://cuppbt8mx85a6"]
 
-[ext_resource type="Script" path="res://scenes/test_bench/test_bench.gd" id="1"]
+[ext_resource type="Script" uid="uid://cowyy7mim77fs" path="res://scenes/test_bench/test_bench.gd" id="1"]
 
-[node name="TestBench" type="Control"]
+[node name="TestBench" type="Control" unique_id=512022995]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
