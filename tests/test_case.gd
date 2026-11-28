@@ -3,19 +3,23 @@ extends RefCounted
 ## Base class for tests. Subclasses define test_*() methods.
 
 var failures: Array[String] = []
+var assertions: int = 0
 
 
 func assert_true(cond: bool, msg: String = "") -> void:
+	assertions += 1
 	if not cond:
 		failures.append("assert_true failed" + _suffix(msg))
 
 
 func assert_eq(actual: Variant, expected: Variant, msg: String = "") -> void:
+	assertions += 1
 	if actual != expected:
 		failures.append("assert_eq failed: actual=%s expected=%s%s" % [str(actual), str(expected), _suffix(msg)])
 
 
 func assert_near(actual: float, expected: float, tol: float, msg: String = "") -> void:
+	assertions += 1
 	if absf(actual - expected) > tol:
 		failures.append("assert_near failed: actual=%s expected=%s tol=%s%s" % [str(actual), str(expected), str(tol), _suffix(msg)])
 

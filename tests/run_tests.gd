@@ -35,7 +35,10 @@ func _init() -> void:
 		methods.sort()
 		for mname: String in methods:
 			total += 1
+			inst.assertions = 0
 			inst.call(mname)
+			if inst.assertions == 0 and inst.failures.is_empty():
+				inst.failures.append("no assertions ran - likely a runtime error")
 			if inst.failures.is_empty():
 				print("PASS %s::%s" % [label, mname])
 			else:
