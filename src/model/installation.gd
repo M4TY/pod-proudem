@@ -1,0 +1,307 @@
+class_name Installation
+extends RefCounted
+## Pure-data installation model: devices, cables, wires and the connections between them.
+
+const PANEL_ID: String = "panel"
+
+var plan: FloorPlan
+var devices: Dictionary = {}  # id -> PlacedDevice
+var cables: Dictionary = {}  # id -> Cable
+var wires: Dictionary = {}  # id -> Wire (cable cores and jumpers)
+var connections: Dictionary = {}  # wire end "<wire>/<a|b>" -> point
+var revision: int = 0
+
+var _counters: Dictionary = {}  # scope -> last issued number
+
+
+static func new_default() -> Installation:
+	var inst: Installation = Installation.new()
+	inst.plan = FloorPlan.kitchen_hallway()
+	var panel: PlacedDevice = PlacedDevice.new()
+	panel.id = PANEL_ID
+	panel.type_id = "panel"
+	panel.position = Vector2(5.5, 4.0)
+	inst.devices[PANEL_ID] = panel
+	return inst
+
+
+func _next_id(scope: String, prefix: String) -> String:
+	var n: int = int(_counters.get(scope, 0)) + 1
+	_counters[scope] = n
+	if not prefix.is_empty() and prefix[prefix.length() - 1] >= "0" and prefix[prefix.length() - 1] <= "9":
+		prefix += "_"
+	return prefix + str(n)
+
+
+func _touch() -> void:
+	revision += 1
+
+
+# ---- devices ----
+
+func add_device(type_id: String, pos: Vector2) -> String:
+	if type_id == "panel" or not Catalog.device(type_id).has("wall"):
+		return ""
+	var snap: Dictionary = plan.snap_to_wall(pos) if Catalog.device(type_id)["wall"] else plan.snap_to_ceiling(pos)
+	if not snap["ok"]:
+		return ""
+	var d: PlacedDevice = PlacedDevice.new()
+	d.id = _next_id("dev:" + type_id, type_id.replace("_", ""))
+	d.type_id = type_id
+	d.position = snap["point"]
+	devices[d.id] = d
+	_touch()
+	return d.id
+
+
+func remove_device(id: String) -> void:
+	if id == PANEL_ID or not devices.has(id):
+		return
+	for cid: String in cables.keys():
+		var c: Cable = cables[cid]
+		if c.from_device == id or c.to_device == id:
+			_erase_cable(cid)
+	for end: String in connections.keys():
+		if _point_device(connections[end]) == id:
+			connections.erase(end)
+	devices.erase(id)
+	_touch()
+
+
+# ---- cables ----
+
+func add_cable(type_id: String, from_id: String, to_id: String, path: PackedVector2Array) -> String:
+	var spec: Dictionary = Catalog.cable(type_id)
+	if spec.is_empty() or not devices.has(from_id) or not devices.has(to_id):
+		return ""
+	var c: Cable = Cable.new()
+	c.id = _next_id("cable", "c")
+	c.type_id = type_id
+	c.from_device = from_id
+	c.to_device = to_id
+	c.path = path
+	cables[c.id] = c
+	var names: Array[String] = spec["core_names"]
+	var cores: Array[Color] = spec["cores"]
+	var cable_len: float = c.length(self)
+	for i: int in names.size():
+		var w: Wire = Wire.new()
+		w.id = c.id + "." + names[i]
+		w.section = spec["section"]
+		w.color = cores[i]
+		w.length = cable_len
+		w.cable_id = c.id
+		wires[w.id] = w
+		c.wire_ids.append(w.id)
+	_touch()
+	return c.id
+
+
+func remove_cable(id: String) -> void:
+	if not cables.has(id):
+		return
+	_erase_cable(id)
+	_touch()
+
+
+func _erase_cable(id: String) -> void:
+	var c: Cable = cables[id]
+	for wid: String in c.wire_ids:
+		connections.erase(wid + "/a")
+		connections.erase(wid + "/b")
+		wires.erase(wid)
+	cables.erase(id)
+
+
+# ---- wagos, DIN, jumpers ----
+
+func add_wago(device_id: String, wago_type: String) -> String:
+	if not devices.has(device_id) or Catalog.wago(wago_type).is_empty():
+		return ""
+	var d: PlacedDevice = devices[device_id]
+	if d.type_id != "junction_box" and d.type_id != "panel":
+		return ""
+	var wid: String = _next_id("wago:" + device_id, "w")
+	d.wagos.append({"id": wid, "type": wago_type})
+	_touch()
+	return wid
+
+
+func add_din(type_id: String) -> String:
+	var spec: Dictionary = Catalog.din(type_id)
+	if spec.is_empty():
+		return ""
+	var panel: PlacedDevice = devices[PANEL_ID]
+	var id: String = _next_id("din:" + type_id, str(spec["prefix"]))
+	panel.din.append({"id": id, "type": type_id})
+	_touch()
+	return id
+
+
+func remove_din(id: String) -> void:
+	var panel: PlacedDevice = devices[PANEL_ID]
+	for i: int in panel.din.size():
+		if panel.din[i]["id"] == id:
+			panel.din.remove_at(i)
+			for end: String in connections.keys():
+				if str(connections[end]).begins_with(PANEL_ID + "/" + id + "/"):
+					connections.erase(end)
+			_touch()
+			return
+
+
+func add_jumper(color: Color) -> String:
+	var w: Wire = Wire.new()
+	w.id = _next_id("jumper", "j")
+	w.section = Catalog.JUMPER_SECTION
+	w.color = color
+	w.length = Catalog.JUMPER_LENGTH
+	wires[w.id] = w
+	_touch()
+	return w.id
+
+
+# ---- connections ----
+
+func connect_wire(wire_end: String, point: String) -> String:
+	var wire_id: String = wire_end.get_slice("/", 0)
+	if not wires.has(wire_id) or not (wire_end.ends_with("/a") or wire_end.ends_with("/b")):
+		return tr("Neznámý konec vodiče.")
+	if connections.has(wire_end):
+		return tr("Tento konec vodiče je už zapojený.")
+	var dev: String = _point_device(point)
+	var end_dev: String = _end_device(wire_end)
+	if dev != end_dev:
+		return tr("Vodič sem nedosáhne — vede do jiného prvku.")
+	if not points_of(dev).has(point):
+		return tr("Takový bod neexistuje.")
+	var cap: int = _capacity(point)
+	if cap >= 0 and _count_at(point) >= cap:
+		return tr("WAGO je plné.") if _is_wago_point(point) else tr("Svorka je plná (max. 2 vodiče).")
+	connections[wire_end] = point
+	_touch()
+	return ""
+
+
+func disconnect_wire(wire_end: String) -> void:
+	if connections.erase(wire_end):
+		_touch()
+
+
+func _point_device(point: String) -> String:
+	return point.get_slice("/", 0)
+
+
+func _end_device(wire_end: String) -> String:
+	var w: Wire = wires[wire_end.get_slice("/", 0)]
+	if w.cable_id.is_empty():
+		return PANEL_ID
+	var c: Cable = cables[w.cable_id]
+	return c.from_device if wire_end.ends_with("/a") else c.to_device
+
+
+func _count_at(point: String) -> int:
+	var n: int = 0
+	for end: String in connections:
+		if connections[end] == point:
+			n += 1
+	return n
+
+
+func _wago_type_at(point: String) -> String:
+	var parts: PackedStringArray = point.split("/")
+	if parts.size() != 2 or not devices.has(parts[0]):
+		return ""
+	for wg: Dictionary in (devices[parts[0]] as PlacedDevice).wagos:
+		if wg["id"] == parts[1]:
+			return wg["type"]
+	return ""
+
+
+func _is_wago_point(point: String) -> bool:
+	return _wago_type_at(point) != ""
+
+
+## Capacity of a point in wire ends; -1 = unlimited.
+func _capacity(point: String) -> int:
+	if point == PANEL_ID + "/bar.N" or point == PANEL_ID + "/bar.PE":
+		return -1
+	var wt: String = _wago_type_at(point)
+	if wt != "":
+		return int(Catalog.wago(wt)["slots"])
+	return Catalog.TERMINAL_CAPACITY
+
+
+## Wire ends lying in the device (all jumper ends for the panel).
+func ends_at(device_id: String) -> Array[String]:
+	var out: Array[String] = []
+	for cid: String in cables:
+		var c: Cable = cables[cid]
+		for wid: String in c.wire_ids:
+			if c.from_device == device_id:
+				out.append(wid + "/a")
+			if c.to_device == device_id:
+				out.append(wid + "/b")
+	if device_id == PANEL_ID:
+		for wid: String in wires:
+			if (wires[wid] as Wire).cable_id.is_empty():
+				out.append(wid + "/a")
+				out.append(wid + "/b")
+	return out
+
+
+func points_of(device_id: String) -> Array[String]:
+	var out: Array[String] = []
+	if not devices.has(device_id):
+		return out
+	var d: PlacedDevice = devices[device_id]
+	for t: String in Catalog.device(d.type_id)["terminals"]:
+		out.append(device_id + "/" + t)
+	for wg: Dictionary in d.wagos:
+		out.append(device_id + "/" + str(wg["id"]))
+	for dn: Dictionary in d.din:
+		for t: String in Catalog.din(dn["type"])["terminals"]:
+			out.append(device_id + "/" + str(dn["id"]) + "/" + t)
+	return out
+
+
+func total_price() -> float:
+	## The pre-installed panel enclosure is not counted; its contents are.
+	var sum: float = 0.0
+	for id: String in devices:
+		var d: PlacedDevice = devices[id]
+		if id != PANEL_ID:
+			sum += float(Catalog.device(d.type_id)["price"])
+		for wg: Dictionary in d.wagos:
+			sum += float(Catalog.wago(wg["type"])["price"])
+		for dn: Dictionary in d.din:
+			sum += float(Catalog.din(dn["type"])["price"])
+	for cid: String in cables:
+		var c: Cable = cables[cid]
+		sum += c.length(self) * float(Catalog.cable(c.type_id)["price_per_m"])
+	for wid: String in wires:
+		if (wires[wid] as Wire).cable_id.is_empty():
+			sum += Catalog.JUMPER_PRICE
+	return sum
+
+
+func insert_typical_panel() -> void:
+	var hv: String = add_din("main_switch")
+	var fi: String = add_din("rcd")
+	var b10: String = add_din("breaker_b10")
+	var b16: String = add_din("breaker_b16")
+	var p: String = PANEL_ID + "/"
+	var links: Array = [
+		["panel/supply.L", p + hv + "/L_in", Catalog.COLOR_L],
+		["panel/supply.PEN", "panel/bar.PE", Catalog.COLOR_PE],
+		["panel/bar.PE", p + hv + "/N_in", Catalog.COLOR_N],
+		[p + hv + "/L_out", p + fi + "/L_in", Catalog.COLOR_L],
+		[p + hv + "/N_out", p + fi + "/N_in", Catalog.COLOR_N],
+		[p + fi + "/L_out", p + b10 + "/in", Catalog.COLOR_L],
+		[p + fi + "/L_out", p + b16 + "/in", Catalog.COLOR_L],
+		[p + fi + "/N_out", "panel/bar.N", Catalog.COLOR_N],
+	]
+	for link: Array in links:
+		var j: String = add_jumper(link[2])
+		connect_wire(j + "/a", link[0])
+		connect_wire(j + "/b", link[1])

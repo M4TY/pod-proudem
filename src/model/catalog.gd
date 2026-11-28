@@ -1,0 +1,107 @@
+class_name Catalog
+extends RefCounted
+## Static catalog data: devices, DIN apparatus, cables, appliances, WAGOs.
+
+const COLOR_PE: Color = Color(0.75, 0.8, 0.1)  # green-yellow (UI may stripe it)
+const COLOR_L: Color = Color(0.55, 0.33, 0.15)  # brown
+const COLOR_N: Color = Color(0.15, 0.4, 0.85)  # blue
+const COLOR_BLACK: Color = Color(0.08, 0.08, 0.08)
+const COLOR_GREY: Color = Color(0.55, 0.55, 0.55)
+
+const CABLE_ROUTE_HEIGHT: float = 2.4  # m, height at which cables run
+const GRID: float = 0.1  # m
+const TERMINAL_CAPACITY: int = 2  # wire ends per device terminal
+
+const JUMPER_SECTION: float = 6.0  # mm^2
+const JUMPER_LENGTH: float = 0.2  # m
+const JUMPER_PRICE: float = 5.0  # Kc
+
+const _DEVICES: Dictionary = {
+	"socket": {"name": "Zásuvka 230 V", "terminals": ["L", "N", "PE"], "height": 0.3, "price": 120.0, "wall": true},
+	"switch_1": {"name": "Vypínač řaz. 1", "terminals": ["L", "1"], "height": 1.2, "price": 120.0, "wall": true},
+	"switch_5": {"name": "Vypínač řaz. 5", "terminals": ["L", "1", "2"], "height": 1.2, "price": 150.0, "wall": true},
+	"switch_6": {"name": "Vypínač řaz. 6", "terminals": ["C", "1", "2"], "height": 1.2, "price": 130.0, "wall": true},
+	"switch_7": {"name": "Vypínač řaz. 7", "terminals": ["A1", "A2", "B1", "B2"], "height": 1.2, "price": 200.0, "wall": true},
+	"light": {"name": "Stropní světlo 60 W", "terminals": ["L", "N", "PE"], "height": 2.6, "price": 400.0, "wall": false},
+	"junction_box": {"name": "Odbočná krabice", "terminals": [], "height": 2.3, "price": 25.0, "wall": true},
+	"panel": {"name": "Rozvodnice", "terminals": ["supply.L", "supply.PEN", "bar.N", "bar.PE"], "height": 1.5, "price": 600.0, "wall": true},
+}
+
+const _DIN: Dictionary = {
+	"main_switch": {"name": "Hlavní vypínač 2P 40 A", "terminals": ["L_in", "L_out", "N_in", "N_out"], "price": 250.0, "prefix": "hv", "rating": 40.0},
+	"rcd": {"name": "Chránič 2P 40 A/30 mA", "terminals": ["L_in", "L_out", "N_in", "N_out"], "price": 900.0, "prefix": "fi", "rating": 40.0},
+	"breaker_b10": {"name": "Jistič B10", "terminals": ["in", "out"], "price": 120.0, "prefix": "b10_", "rating": 10.0},
+	"breaker_b16": {"name": "Jistič B16", "terminals": ["in", "out"], "price": 120.0, "prefix": "b16_", "rating": 16.0},
+}
+
+const _CABLES: Dictionary = {
+	"cyky_3x1_5": {"name": "CYKY-J 3x1,5", "section": 1.5, "colors": [0, 1, 2], "price_per_m": 25.0},
+	"cyky_3x2_5": {"name": "CYKY-J 3x2,5", "section": 2.5, "colors": [0, 1, 2], "price_per_m": 40.0},
+	"cyky_4x1_5": {"name": "CYKY-J 4x1,5", "section": 1.5, "colors": [0, 1, 3, 4], "price_per_m": 35.0},
+}
+
+const _APPLIANCES: Dictionary = {
+	"kettle": {"name": "Rychlovarná konvice", "power": 2200.0, "fault_r": 0.0},
+	"heater": {"name": "Přímotop", "power": 2000.0, "fault_r": 0.0},
+	"washer": {"name": "Pračka", "power": 2200.0, "fault_r": 0.0},
+	"lamp": {"name": "Lampička", "power": 40.0, "fault_r": 0.0},
+	"washer_faulty": {"name": "Vadná pračka", "power": 2200.0, "fault_r": 2000.0},
+}
+
+const _WAGOS: Dictionary = {
+	"wago_3": {"name": "WAGO 3 otvory", "slots": 3, "price": 12.0},
+	"wago_5": {"name": "WAGO 5 otvorů", "slots": 5, "price": 18.0},
+}
+
+
+static func _strings(src: Array) -> Array[String]:
+	var out: Array[String] = []
+	for s: Variant in src:
+		out.append(str(s))
+	return out
+
+
+static func _translated(d: Dictionary) -> Dictionary:
+	var out: Dictionary = d.duplicate(true)
+	out["name"] = TranslationServer.translate(str(d["name"]))
+	return out
+
+
+static func device(type_id: String) -> Dictionary:
+	if not _DEVICES.has(type_id):
+		return {}
+	var out: Dictionary = _translated(_DEVICES[type_id])
+	out["terminals"] = _strings(_DEVICES[type_id]["terminals"])
+	return out
+
+
+static func din(type_id: String) -> Dictionary:
+	if not _DIN.has(type_id):
+		return {}
+	var out: Dictionary = _translated(_DIN[type_id])
+	out["terminals"] = _strings(_DIN[type_id]["terminals"])
+	return out
+
+
+static func cable(type_id: String) -> Dictionary:
+	if not _CABLES.has(type_id):
+		return {}
+	var palette: Array[Color] = [COLOR_PE, COLOR_L, COLOR_N, COLOR_BLACK, COLOR_GREY]
+	var src: Dictionary = _CABLES[type_id]
+	var out: Dictionary = _translated(src)
+	var cores: Array[Color] = []
+	for i: int in src["colors"]:
+		cores.append(palette[i])
+	out["cores"] = cores
+	# PE, L, N / PE, L1, L2, L3
+	out["core_names"] = _strings(["PE", "L", "N"] if cores.size() == 3 else ["PE", "L1", "L2", "L3"])
+	out.erase("colors")
+	return out
+
+
+static func appliance(id: String) -> Dictionary:
+	return _translated(_APPLIANCES[id]) if _APPLIANCES.has(id) else {}
+
+
+static func wago(id: String) -> Dictionary:
+	return _translated(_WAGOS[id]) if _WAGOS.has(id) else {}
