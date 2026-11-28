@@ -12,6 +12,8 @@ var solution: Solution
 var _dirty: bool = true
 var _pending: Array[SimEvent] = []
 var _overloaded: Dictionary = {}  # conductor id -> bool
+var _last_revision: int = -1
+var _last_version_sum: int = -1
 
 
 func _init(circuit_: Circuit) -> void:
@@ -22,7 +24,37 @@ func mark_dirty() -> void:
 	_dirty = true
 
 
+## Replaces the circuit, carrying over runtime state of elements with the same id and type. Time is kept.
+func replace_circuit(c: Circuit) -> void:
+	for e in c.elements:
+		var old: Element = circuit.get_element(e.id)
+		if old == null or old.get_script() != e.get_script():
+			continue
+		if e is Breaker:
+			(e as Breaker).closed = (old as Breaker).closed
+			(e as Breaker).heat = (old as Breaker).heat
+		elif e is Rcd:
+			(e as Rcd).closed = (old as Rcd).closed
+		elif e is Conductor:
+			(e as Conductor).heat = (old as Conductor).heat
+			(e as Conductor).damaged = (old as Conductor).damaged
+		elif e is SwitchElement:
+			if (e as SwitchElement).state.size() == (old as SwitchElement).state.size():
+				(e as SwitchElement).state = (old as SwitchElement).state.duplicate()
+		elif e is Load:
+			(e as Load).on = (old as Load).on
+	var kept: Dictionary = {}
+	for id: String in _overloaded:
+		var el: Element = c.get_element(id)
+		if el is Conductor:
+			kept[id] = _overloaded[id]
+	circuit = c
+	_overloaded = kept
+	_dirty = true
+
+
 func step(dt: float) -> Array[SimEvent]:
+	_detect_changes()
 	var events: Array[SimEvent] = _pending
 	_pending = []
 	_settle(events)
@@ -37,6 +69,7 @@ func step(dt: float) -> Array[SimEvent]:
 
 
 func touch(terminal: String) -> SimEvent:
+	_detect_changes()
 	circuit.add(Resistor.new(BODY_ID, terminal, SimConstants.EARTH, SimConstants.BODY_R))
 	_solve()
 	var body: float = absf(solution.current(BODY_ID + ":r"))
@@ -117,9 +150,24 @@ func _settle(events: Array[SimEvent]) -> void:
 	_check_overload(events)
 
 
+## Marks dirty when the circuit structure or any element state changed behind the simulator's back.
+func _detect_changes() -> void:
+	if circuit.revision != _last_revision or _version_sum() != _last_version_sum:
+		_dirty = true
+
+
+func _version_sum() -> int:
+	var s: int = 0
+	for e in circuit.elements:
+		s += e.version
+	return s
+
+
 func _solve() -> void:
 	solution = MnaSolver.solve(circuit)
 	_dirty = false
+	_last_revision = circuit.revision
+	_last_version_sum = _version_sum()
 	if not solution.ok:
 		push_error("Simulator: circuit solve failed (singular or non-finite system); results are not valid, do not treat as dead circuit")
 

@@ -13,6 +13,10 @@ func _init(id_: String, rated_a_: float) -> void:
 	rated_a = rated_a_
 
 
+func terminals() -> Array[String]:
+	return [id + ".in", id + ".out"]
+
+
 func branches() -> Array[Branch]:
 	if not closed:
 		return []
@@ -45,7 +49,9 @@ func is_thermally_tripped() -> bool:
 
 func trip() -> void:
 	closed = false
+	version += 1
 
 
 func reclose() -> void:
 	closed = true
+	version += 1

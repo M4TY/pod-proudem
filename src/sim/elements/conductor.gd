@@ -7,16 +7,20 @@ var heat: float = 0.0  # thermal accumulator, see Thermal
 var damaged: bool = false
 var section_mm2: float
 var length_m: float
-var _a: String
-var _b: String
+var a: String
+var b: String
 
 
-func _init(id_: String, a: String, b: String, section_mm2_: float, length_m_: float) -> void:
+func _init(id_: String, a_: String, b_: String, section_mm2_: float, length_m_: float) -> void:
 	id = id_
-	_a = a
-	_b = b
+	a = a_
+	b = b_
 	section_mm2 = section_mm2_
 	length_m = length_m_
+
+
+func terminals() -> Array[String]:
+	return [a, b]
 
 
 func resistance() -> float:
@@ -35,7 +39,7 @@ func heat_ratio() -> float:
 
 
 func branches() -> Array[Branch]:
-	return [Branch.make(_a, _b, resistance(), id + ":r")]
+	return [Branch.make(a, b, resistance(), id + ":r")]
 
 
 func on_solved(sol: Solution) -> void:

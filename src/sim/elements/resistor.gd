@@ -2,16 +2,20 @@ class_name Resistor
 extends Element
 
 var ohms: float
-var _a: String
-var _b: String
+var a: String
+var b: String
 
 
-func _init(id_: String, a: String, b: String, ohms_: float) -> void:
+func _init(id_: String, a_: String, b_: String, ohms_: float) -> void:
 	id = id_
-	_a = a
-	_b = b
+	a = a_
+	b = b_
 	ohms = ohms_
 
 
+func terminals() -> Array[String]:
+	return [a, b]
+
+
 func branches() -> Array[Branch]:
-	return [Branch.make(_a, _b, ohms, id + ":r")]
+	return [Branch.make(a, b, ohms, id + ":r")]

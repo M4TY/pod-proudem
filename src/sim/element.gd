@@ -3,6 +3,12 @@ extends RefCounted
 ## Base class of circuit elements.
 
 var id: String
+var version: int = 0  # bumped by every state-changing method
+
+
+## All terminals of the element, even when its contacts are open.
+func terminals() -> Array[String]:
+	return []
 
 
 func branches() -> Array[Branch]:

@@ -10,6 +10,10 @@ func _init(id_: String) -> void:
 	id = id_
 
 
+func terminals() -> Array[String]:
+	return [id + ".L", id + ".PEN"]
+
+
 func branches() -> Array[Branch]:
 	return [
 		Branch.make(id + ".Lint", id + ".L", SimConstants.SOURCE_R_L, id + ":l"),

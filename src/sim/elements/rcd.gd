@@ -15,6 +15,10 @@ func _init(id_: String, rated_a_: float, residual_a_: float) -> void:
 	residual_a = residual_a_
 
 
+func terminals() -> Array[String]:
+	return [id + ".L_in", id + ".L_out", id + ".N_in", id + ".N_out"]
+
+
 func branches() -> Array[Branch]:
 	if not closed:
 		return []
@@ -41,10 +45,12 @@ func should_trip() -> bool:
 
 func trip() -> void:
 	closed = false
+	version += 1
 
 
 func reclose() -> void:
 	closed = true
+	version += 1
 
 
 func test_button() -> void:

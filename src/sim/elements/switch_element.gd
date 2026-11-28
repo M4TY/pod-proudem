@@ -24,6 +24,24 @@ func toggle(index: int = 0) -> void:
 		push_error("SwitchElement '%s': toggle index %d out of range" % [id, index])
 		return
 	state[index] = not state[index]
+	version += 1
+
+
+func terminals() -> Array[String]:
+	var names: Array[String] = []
+	match kind:
+		Kind.SINGLE_1:
+			names = ["L", "1"]
+		Kind.SERIES_5:
+			names = ["L", "1", "2"]
+		Kind.STAIR_6:
+			names = ["C", "1", "2"]
+		Kind.CROSS_7:
+			names = ["A1", "A2", "B1", "B2"]
+	var out: Array[String] = []
+	for n in names:
+		out.append(terminal(n))
+	return out
 
 
 func branches() -> Array[Branch]:

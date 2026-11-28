@@ -1,21 +1,19 @@
 extends SceneTree
 ## Headless test runner: godot --headless -s res://tests/run_tests.gd
 
-const TEST_DIR := "res://tests/sim/"
+const TEST_ROOT := "res://tests/"
 
 
 func _init() -> void:
 	var total: int = 0
 	var failed: int = 0
 	var files: Array[String] = []
-	for f: String in DirAccess.get_files_at(TEST_DIR):
-		if f.begins_with("test_") and f.ends_with(".gd"):
-			files.append(f)
+	_collect(TEST_ROOT, files)
 	files.sort()
 
-	for f: String in files:
-		var label: String = "tests/sim/" + f
-		var script: Script = ResourceLoader.load(TEST_DIR + f, "", ResourceLoader.CACHE_MODE_IGNORE) as Script
+	for path: String in files:
+		var label: String = path.trim_prefix("res://")
+		var script: Script = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as Script
 		if script == null or not script.can_instantiate():
 			total += 1
 			failed += 1
@@ -50,3 +48,12 @@ func _init() -> void:
 
 	print("%d tests, %d failed" % [total, failed])
 	quit(1 if failed > 0 else 0)
+
+
+## Recursively gathers test_*.gd files under dir (full res:// paths).
+func _collect(dir: String, out: Array[String]) -> void:
+	for f: String in DirAccess.get_files_at(dir):
+		if f.begins_with("test_") and f.ends_with(".gd"):
+			out.append(dir + f)
+	for d: String in DirAccess.get_directories_at(dir):
+		_collect(dir + d + "/", out)
