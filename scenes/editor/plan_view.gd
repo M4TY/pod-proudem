@@ -1,0 +1,466 @@
+extends Control
+## Floor plan view: draws walls, devices, cables (in state colours) and tool previews,
+## forwards clicks to the EditorController. Holds its own zoom/pan transform.
+
+const PX_PER_M: float = 120.0
+const ZOOM_MIN: float = 0.5
+const ZOOM_MAX: float = 4.0
+const ZOOM_STEP: float = 1.15
+const FIT_MARGIN: float = 0.7  # m around the walls when fitting
+const GRID_STEP: float = 0.5  # m
+const MARKER_R: float = 0.15  # m, device marker radius at zoom 1
+const MARKER_R_MIN: float = 16.0  # px
+const LABEL_SIZE: int = 20
+const SUBLABEL_SIZE: int = 16
+const ROOM_LABEL_SIZE: int = 26
+const DOOR_MAX_GAP: float = 1.3  # m, collinear wall gap considered a door
+
+const COL_BG := Color(0.74, 0.76, 0.79)
+const COL_ROOM := Color(0.96, 0.95, 0.92)
+const COL_GRID := Color(0.0, 0.0, 0.0, 0.07)
+const COL_WALL := Color(0.27, 0.28, 0.30)
+const COL_DOOR := Color(0.45, 0.46, 0.5)
+const COL_ROOM_LABEL := Color(0.3, 0.3, 0.33, 0.55)
+const COL_INK := Color(0.12, 0.12, 0.14)
+const COL_MARKER := Color(1.0, 1.0, 1.0)
+const COL_SELECT := Color(0.1, 0.45, 1.0)
+const COL_HOVER := Color(0.1, 0.45, 1.0, 0.45)
+const COL_DELETE := Color(0.9, 0.1, 0.1)
+const COL_LIT := Color(1.0, 0.84, 0.15)
+const COL_GLOW := Color(1.0, 0.85, 0.2, 0.35)
+const COL_RUNNING := Color(0.1, 0.65, 0.2)
+const COL_IDLE := Color(0.5, 0.5, 0.5)
+const COL_DRAFT := Color(0.1, 0.4, 0.9, 0.75)
+const COL_BAD := Color(0.9, 0.15, 0.1, 0.8)
+const STATE_COLORS: Array[Color] = [
+	Color(0.55, 0.56, 0.58),  # DEAD
+	Color(0.08, 0.68, 0.2),  # LIVE
+	Color(1.0, 0.55, 0.0),  # WARM
+	Color(0.9, 0.08, 0.08),  # OVER
+]
+
+var ctl: EditorController
+var zoom: float = 1.0
+var origin: Vector2 = Vector2.ZERO  # screen position of world (0, 0)
+var space_held: bool = false
+var space_panned: bool = false
+
+var _user_moved: bool = false
+var _mouse: Vector2 = Vector2(-1000, -1000)
+var _mouse_inside: bool = false
+var _panning: bool = false
+var _doors: Array[Dictionary] = []
+
+
+func setup(ctl_: EditorController) -> void:
+	ctl = ctl_
+	_doors = _find_doors(ctl.inst.plan)
+	clip_contents = true
+	focus_mode = Control.FOCUS_NONE
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_exited.connect(func() -> void: _mouse_inside = false)
+	mouse_entered.connect(func() -> void: _mouse_inside = true)
+	resized.connect(_on_resized)
+
+
+## Keeps the plan fitted to the view until the player zooms or pans.
+func _on_resized() -> void:
+	if not _user_moved and size.x > 0.0 and size.y > 0.0:
+		fit()
+
+
+## Fits the whole floor plan into the view.
+func fit() -> void:
+	var b: Rect2 = _plan_bounds().grow(FIT_MARGIN)
+	zoom = clampf(minf(size.x / (b.size.x * PX_PER_M), size.y / (b.size.y * PX_PER_M)), ZOOM_MIN, ZOOM_MAX)
+	origin = size / 2.0 - b.get_center() * PX_PER_M * zoom
+	queue_redraw()
+
+
+func to_screen(p: Vector2) -> Vector2:
+	return origin + p * PX_PER_M * zoom
+
+
+func to_world(s: Vector2) -> Vector2:
+	return (s - origin) / (PX_PER_M * zoom)
+
+
+func _scale() -> float:
+	return PX_PER_M * zoom
+
+
+func marker_radius() -> float:
+	return maxf(MARKER_R_MIN, MARKER_R * _scale())
+
+
+func _plan_bounds() -> Rect2:
+	var b: Rect2 = Rect2()
+	var first: bool = true
+	for w: PackedVector2Array in ctl.inst.plan.walls:
+		for p: Vector2 in w:
+			if first:
+				b = Rect2(p, Vector2.ZERO)
+				first = false
+			else:
+				b = b.expand(p)
+	return b
+
+
+# ---- input ----
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var mm: InputEventMouseMotion = event
+		_mouse = mm.position
+		_mouse_inside = true
+		var left_drag: bool = space_held and (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
+		if _panning or left_drag:
+			origin += mm.relative
+			_user_moved = true
+			if space_held:
+				space_panned = true
+		accept_event()
+	elif event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		_mouse = mb.position
+		match mb.button_index:
+			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
+				if mb.pressed:
+					_zoom_at(mb.position, ZOOM_STEP if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / ZOOM_STEP)
+			MOUSE_BUTTON_MIDDLE:
+				_panning = mb.pressed
+			MOUSE_BUTTON_RIGHT:
+				if mb.pressed:
+					ctl.cancel()
+			MOUSE_BUTTON_LEFT:
+				if mb.pressed and not space_held:
+					var w: Vector2 = to_world(mb.position)
+					if mb.double_click:
+						var dev: String = ctl.device_at(w)
+						if dev != "":
+							ctl.open_detail(dev)
+					else:
+						ctl.click(w)
+		accept_event()
+	queue_redraw()
+
+
+func _zoom_at(screen_pos: Vector2, factor: float) -> void:
+	var world: Vector2 = to_world(screen_pos)
+	zoom = clampf(zoom * factor, ZOOM_MIN, ZOOM_MAX)
+	_user_moved = true
+	origin = screen_pos - world * _scale()
+
+
+# ---- drawing ----
+
+func _draw() -> void:
+	if ctl == null:
+		return
+	draw_rect(Rect2(Vector2.ZERO, size), COL_BG)
+	_draw_rooms()
+	_draw_walls()
+	_draw_doors()
+	var hov: Dictionary = ctl.hover(to_world(_mouse)) if _mouse_inside else {}
+	_draw_cables(hov)
+	_draw_draft(hov)
+	_draw_devices(hov)
+	_draw_place_preview(hov)
+	_draw_legend()
+
+
+func _draw_rooms() -> void:
+	var font: Font = get_theme_default_font()
+	for r: Dictionary in ctl.inst.plan.rooms:
+		var rect: Rect2 = r["rect"]
+		var sr: Rect2 = Rect2(to_screen(rect.position), rect.size * _scale())
+		draw_rect(sr, COL_ROOM)
+		var x: float = ceilf(rect.position.x / GRID_STEP) * GRID_STEP
+		while x <= rect.end.x:
+			draw_line(to_screen(Vector2(x, rect.position.y)), to_screen(Vector2(x, rect.end.y)), COL_GRID, 1.0)
+			x += GRID_STEP
+		var y: float = ceilf(rect.position.y / GRID_STEP) * GRID_STEP
+		while y <= rect.end.y:
+			draw_line(to_screen(Vector2(rect.position.x, y)), to_screen(Vector2(rect.end.x, y)), COL_GRID, 1.0)
+			y += GRID_STEP
+		draw_string(font, to_screen(rect.position + Vector2(0.2, 0.2)) + Vector2(0, ROOM_LABEL_SIZE),
+			str(r["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, ROOM_LABEL_SIZE, COL_ROOM_LABEL)
+
+
+func _draw_walls() -> void:
+	var w: float = FloorPlan.WALL_THICKNESS * _scale()
+	for seg: PackedVector2Array in ctl.inst.plan.walls:
+		var a: Vector2 = to_screen(seg[0])
+		var b: Vector2 = to_screen(seg[1])
+		draw_line(a, b, COL_WALL, w)
+		for p: Vector2 in [a, b]:
+			draw_rect(Rect2(p - Vector2(w, w) / 2.0, Vector2(w, w)), COL_WALL)
+
+
+## Door = gap between two collinear wall segments.
+func _find_doors(plan: FloorPlan) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for i: int in plan.walls.size():
+		for j: int in range(i + 1, plan.walls.size()):
+			var wi: PackedVector2Array = plan.walls[i]
+			var wj: PackedVector2Array = plan.walls[j]
+			var di: Vector2 = (wi[1] - wi[0]).normalized()
+			if absf(di.cross((wj[1] - wj[0]).normalized())) > 0.01:
+				continue
+			for pi: Vector2 in wi:
+				for pj: Vector2 in wj:
+					var gap: Vector2 = pj - pi
+					var gap_len: float = gap.length()
+					var oi: Vector2 = wi[1] if pi == wi[0] else wi[0]
+					var oj: Vector2 = wj[1] if pj == wj[0] else wj[0]
+					var facing: bool = oi.distance_to(pj) > gap_len and oj.distance_to(pi) > gap_len
+					if facing and gap_len > 0.05 and gap_len <= DOOR_MAX_GAP and absf(di.cross(gap.normalized())) < 0.01:
+						var n: Vector2 = Vector2(-di.y, di.x)
+						var mid: Vector2 = (pi + pj) / 2.0
+						if plan.room_at(mid + n * 0.3) == "":
+							n = -n
+						out.append({"hinge": pi, "end": pj, "normal": n})
+	return out
+
+
+func _draw_doors() -> void:
+	for d: Dictionary in _doors:
+		var hinge: Vector2 = to_screen(d["hinge"])
+		var end: Vector2 = to_screen(d["end"])
+		var n: Vector2 = d["normal"]
+		var r: float = hinge.distance_to(end)
+		var a0: float = (end - hinge).angle()
+		var a1: float = n.angle()
+		var diff: float = wrapf(a1 - a0, -PI, PI)
+		draw_arc(hinge, r, a0, a0 + diff, 24, COL_DOOR, 1.5, true)
+		draw_line(hinge, hinge + n * r, COL_DOOR, 3.0, true)
+
+
+func _polyline(c: Cable) -> PackedVector2Array:
+	var pts: PackedVector2Array = PackedVector2Array([to_screen((ctl.inst.devices[c.from_device] as PlacedDevice).position)])
+	for p: Vector2 in c.path:
+		pts.append(to_screen(p))
+	pts.append(to_screen((ctl.inst.devices[c.to_device] as PlacedDevice).position))
+	return pts
+
+
+func _draw_cables(hov: Dictionary) -> void:
+	var hovered: String = str(hov.get("cable", ""))
+	for cid: String in ctl.inst.cables:
+		var pts: PackedVector2Array = _polyline(ctl.inst.cables[cid])
+		var col: Color = STATE_COLORS[ctl.cable_state(cid)]
+		var emph: bool = cid == ctl.selected or cid == hovered
+		var width: float = 6.0 if emph else 4.0
+		if cid == ctl.selected:
+			draw_polyline(pts, COL_SELECT, width + 6.0, true)
+		elif cid == hovered:
+			draw_polyline(pts, COL_DELETE if ctl.tool == EditorTool.Tool.DELETE else COL_HOVER, width + 6.0, true)
+		draw_polyline(pts, col.darkened(0.45), width + 2.0, true)
+		draw_polyline(pts, col, width, true)
+		for i: int in range(1, pts.size() - 1):
+			draw_circle(pts[i], width / 2.0 + 1.0, col)
+
+
+func _draw_draft(hov: Dictionary) -> void:
+	if ctl.tool != EditorTool.Tool.CABLE or ctl.cable_from.is_empty() or not ctl.inst.devices.has(ctl.cable_from):
+		return
+	var pts: PackedVector2Array = PackedVector2Array([to_screen((ctl.inst.devices[ctl.cable_from] as PlacedDevice).position)])
+	for p: Vector2 in ctl.cable_draft:
+		pts.append(to_screen(p))
+	if not hov.is_empty():
+		pts.append(to_screen(hov["point"]))
+	for i: int in range(1, pts.size()):
+		draw_dashed_line(pts[i - 1], pts[i], COL_DRAFT, 4.0, 12.0, true, true)
+	for i: int in range(1, pts.size()):
+		draw_circle(pts[i], 4.0, COL_DRAFT)
+
+
+func _draw_devices(hov: Dictionary) -> void:
+	var r: float = marker_radius()
+	var hovered: String = str(hov.get("device", ""))
+	var font: Font = get_theme_default_font()
+	for id: String in ctl.inst.devices:
+		var d: PlacedDevice = ctl.inst.devices[id]
+		var c: Vector2 = to_screen(d.position)
+		var st: Dictionary = ctl.device_state(id)
+		var lit: bool = bool(st.get("lit", false))
+		var ring_r: float = r * (1.9 if d.type_id == "panel" else 1.35)
+		if id == ctl.selected:
+			draw_arc(c, ring_r, 0.0, TAU, 40, COL_SELECT, 4.0, true)
+		elif id == hovered or id == ctl.cable_from:
+			draw_arc(c, ring_r, 0.0, TAU, 40, COL_DELETE if ctl.tool == EditorTool.Tool.DELETE else COL_HOVER, 4.0, true)
+		draw_marker(self, d.type_id, c, r, lit, 1.0, _wall_dir(d))
+		if d.type_id == "socket" and not d.appliance.is_empty():
+			var on: bool = bool(st.get("appliance_on", false)) and float(st.get("current", 0.0)) > SimConstants.LIGHT_LIT_CURRENT
+			var badge: Vector2 = c + Vector2(r * 0.75, -r * 0.75)
+			draw_circle(badge, r * 0.38, COL_RUNNING if on else COL_IDLE)
+			draw_arc(badge, r * 0.38, 0.0, TAU, 16, COL_MARKER, 2.0, true)
+		_draw_label(font, d, c, r)
+
+
+## Draws a device symbol (shared with the toolbar icons).
+static func draw_marker(ci: CanvasItem, type_id: String, c: Vector2, r: float, lit: bool, alpha: float, wall_dir: Vector2 = Vector2.RIGHT) -> void:
+	var fill: Color = Color(COL_MARKER, alpha)
+	var ink: Color = Color(COL_INK, alpha)
+	var lw: float = maxf(2.0, r * 0.13)
+	match type_id:
+		"socket":
+			ci.draw_circle(c, r, fill)
+			ci.draw_arc(c, r, 0.0, TAU, 32, ink, lw, true)
+			var off: Vector2 = wall_dir.normalized() * r * 0.42
+			ci.draw_circle(c - off, r * 0.17, ink)
+			ci.draw_circle(c + off, r * 0.17, ink)
+		"light":
+			if lit:
+				ci.draw_circle(c, r * 2.2, Color(COL_GLOW, COL_GLOW.a * alpha))
+				ci.draw_circle(c, r, Color(COL_LIT, alpha))
+			else:
+				ci.draw_circle(c, r, fill)
+			ci.draw_arc(c, r, 0.0, TAU, 32, ink, lw, true)
+			var k: float = r * 0.7071
+			ci.draw_line(c + Vector2(-k, -k), c + Vector2(k, k), ink, lw, true)
+			ci.draw_line(c + Vector2(-k, k), c + Vector2(k, -k), ink, lw, true)
+		"junction_box":
+			var h: float = r * 0.7
+			ci.draw_rect(Rect2(c - Vector2(h, h), Vector2(h, h) * 2.0), fill)
+			ci.draw_rect(Rect2(c - Vector2(h, h), Vector2(h, h) * 2.0), ink, false, lw)
+			ci.draw_circle(c, r * 0.18, ink)
+		"panel":
+			var along: Vector2 = wall_dir.normalized()
+			var size_v: Vector2 = Vector2(absf(along.x), absf(along.y)) * r * 2.6 + Vector2(absf(along.y), absf(along.x)) * r * 1.3
+			var rect: Rect2 = Rect2(c - size_v / 2.0, size_v)
+			ci.draw_rect(rect, Color(0.32, 0.35, 0.4, alpha))
+			ci.draw_rect(rect, ink, false, lw)
+			var steps: int = 4
+			for i: int in steps:
+				var t: float = (i + 0.5) / steps - 0.5
+				var p: Vector2 = c + along * t * r * 2.2
+				var across: Vector2 = Vector2(-along.y, along.x) * r * 0.35
+				ci.draw_line(p - across, p + across, Color(1, 1, 1, alpha), lw, true)
+		_:
+			if type_id.begins_with("switch"):
+				var h: float = r * 0.9
+				ci.draw_rect(Rect2(c - Vector2(h, h), Vector2(h, h) * 2.0), fill)
+				ci.draw_rect(Rect2(c - Vector2(h, h), Vector2(h, h) * 2.0), ink, false, lw)
+				var font: Font = ThemeDB.fallback_font
+				var fs: int = int(r * 1.15)
+				var txt: String = type_id.trim_prefix("switch_")
+				var tw: Vector2 = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+				ci.draw_string(font, c + Vector2(-tw.x / 2.0, fs * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
+
+
+## Direction along the wall a device sits on (screen-right or screen-down).
+func _wall_dir(d: PlacedDevice) -> Vector2:
+	var n: Vector2 = _inward(d)
+	return Vector2.RIGHT if n == Vector2.ZERO or absf(n.y) > absf(n.x) else Vector2.DOWN
+
+
+## Inward normal (towards a room) of the wall a device sits on; ZERO for ceiling devices.
+func _inward(d: PlacedDevice) -> Vector2:
+	if not bool(Catalog.device(d.type_id).get("wall", true)):
+		return Vector2.ZERO
+	var snap: Dictionary = ctl.inst.plan.snap_to_wall(d.position)
+	var idx: int = snap["wall_index"]
+	if idx < 0:
+		return Vector2.ZERO
+	var w: PackedVector2Array = ctl.inst.plan.walls[idx]
+	var dir: Vector2 = (w[1] - w[0]).normalized()
+	var n: Vector2 = Vector2(-dir.y, dir.x)
+	if ctl.inst.plan.room_at(d.position + n * 0.3) == "":
+		n = -n
+	return n
+
+
+func short_label(d: PlacedDevice) -> String:
+	match d.type_id:
+		"panel":
+			return tr("R")
+		"socket":
+			return tr("Z") + CircuitBuilder.ordinal(ctl.inst, d)
+		"light":
+			return tr("S") + CircuitBuilder.ordinal(ctl.inst, d)
+		"junction_box":
+			return tr("K") + CircuitBuilder.ordinal(ctl.inst, d)
+	if d.type_id.begins_with("switch"):
+		return tr("V") + CircuitBuilder.ordinal(ctl.inst, d)
+	return d.id
+
+
+## Label beside the marker, on the room side, so cables entering the device do not cover it.
+func _draw_label(font: Font, d: PlacedDevice, c: Vector2, r: float) -> void:
+	var text: String = short_label(d)
+	var sub: String = ""
+	if d.type_id == "socket" and not d.appliance.is_empty():
+		sub = str(Catalog.appliance(d.appliance)["name"])
+	var n: Vector2 = _inward(d)
+	var tw: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE).x
+	var pos: Vector2
+	var align_right: bool = false
+	var extent: float = r * (1.3 if d.type_id == "panel" else 1.0)
+	if n == Vector2.ZERO:
+		pos = c + Vector2(-tw / 2.0, r + LABEL_SIZE + 2.0)
+	elif absf(n.y) > absf(n.x):
+		# horizontal wall: label to the right, shifted into the room
+		pos = c + Vector2(r + 6.0, n.y * (r * 0.9 + LABEL_SIZE * 0.5) + LABEL_SIZE * 0.36)
+	else:
+		# vertical wall: label below, extending into the room
+		align_right = n.x < 0.0
+		pos = c + Vector2(n.x * r * 0.6, extent + LABEL_SIZE + 4.0)
+		if align_right:
+			pos.x -= tw
+	_text(font, pos, text, LABEL_SIZE, COL_INK)
+	if not sub.is_empty():
+		var sw: float = font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, SUBLABEL_SIZE).x
+		var sp: Vector2 = pos + Vector2(0.0, SUBLABEL_SIZE + 4.0)
+		if align_right:
+			sp.x = pos.x + tw - sw
+		elif n == Vector2.ZERO:
+			sp.x = c.x - sw / 2.0
+		_text(font, sp, sub, SUBLABEL_SIZE, Color(0.25, 0.25, 0.28))
+
+
+func _text(font: Font, pos: Vector2, text: String, fs: int, col: Color) -> void:
+	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(COL_ROOM, 0.92))
+	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func _draw_place_preview(hov: Dictionary) -> void:
+	if ctl.tool != EditorTool.Tool.PLACE or hov.is_empty() or ctl.place_type.is_empty():
+		return
+	var c: Vector2 = to_screen(hov["point"])
+	var r: float = marker_radius()
+	if hov["ok"]:
+		draw_marker(self, ctl.place_type, c, r, false, 0.55)
+	else:
+		draw_marker(self, ctl.place_type, c, r, false, 0.3)
+		var k: float = r * 0.8
+		draw_line(c + Vector2(-k, -k), c + Vector2(k, k), COL_BAD, 4.0, true)
+		draw_line(c + Vector2(-k, k), c + Vector2(k, -k), COL_BAD, 4.0, true)
+
+
+func _draw_legend() -> void:
+	var font: Font = get_theme_default_font()
+	var items: Array = [
+		[STATE_COLORS[EditorController.CableState.DEAD], tr("bez napětí")],
+		[STATE_COLORS[EditorController.CableState.LIVE], tr("pod napětím")],
+		[STATE_COLORS[EditorController.CableState.WARM], tr("hřeje se")],
+		[STATE_COLORS[EditorController.CableState.OVER], tr("přetížený / poškozený")],
+	]
+	var fs: int = 18
+	var line_h: float = 26.0
+	var w: float = 0.0
+	for it: Array in items:
+		w = maxf(w, font.get_string_size(str(it[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+	var title: String = tr("Kabely:")
+	var box: Rect2 = Rect2(Vector2(12.0, size.y - 12.0 - line_h * (items.size() + 1) - 12.0), Vector2(w + 64.0, line_h * (items.size() + 1) + 12.0))
+	draw_rect(box, Color(1, 1, 1, 0.85))
+	draw_rect(box, Color(0, 0, 0, 0.25), false, 1.0)
+	var y: float = box.position.y + 6.0 + line_h * 0.75
+	draw_string(font, Vector2(box.position.x + 10.0, y), title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, COL_INK)
+	for it: Array in items:
+		y += line_h
+		var col: Color = it[0]
+		var a: Vector2 = Vector2(box.position.x + 10.0, y - fs * 0.33)
+		draw_line(a, a + Vector2(32.0, 0.0), col.darkened(0.45), 6.0)
+		draw_line(a, a + Vector2(32.0, 0.0), col, 4.0)
+		draw_string(font, Vector2(box.position.x + 52.0, y), str(it[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, COL_INK)

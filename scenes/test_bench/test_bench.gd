@@ -326,36 +326,28 @@ func _refresh() -> void:
 	(bars["kab_heat"] as ProgressBar).value = clampf(cable_ratio * 100.0, 0.0, 100.0)
 
 	var state := "pauza" if paused else "%d×" % int(speed)
-	(labels["time"] as Label).text = "Čas: %s (%s)" % [_fmt_time(sim.time), state]
+	(labels["time"] as Label).text = "Čas: %s (%s)" % [EventText.format_time(sim.time), state]
 
 
 func _handle_events(events: Array) -> void:
-	for e: SimEvent in events:
-		_log(_explain(e))
+	var batch: Array[SimEvent] = []
+	batch.assign(events)
+	for e: SimEvent in batch:
+		_log("[color=%s]%s[/color]" % [_level_color(e), EventText.describe(e, null, batch)])
 
 
-func _explain(e: SimEvent) -> String:
-	match e.type:
-		SimEvent.Type.BREAKER_MAGNETIC_TRIP:
-			return "[color=orange]Jistič %s vypadl okamžitě[/color] při %.0f A. Magnetická spoušť jističe B reaguje na proud nad 5× jmenovitý — typicky zkrat." % [e.element_id, e.value]
-		SimEvent.Type.BREAKER_THERMAL_TRIP:
-			return "[color=orange]Jistič %s vypadl přetížením[/color] v čase %s při %.1f A. Tepelná spoušť hlídá dlouhodobý proud nad 1,13× jmenovitý; čím větší přetížení, tím dřív vypadne." % [e.element_id, _fmt_time(e.time), e.value]
-		SimEvent.Type.RCD_TRIP:
-			return "[color=orange]Chránič vybavil[/color]: unikající proud %.0f mA (limit 30 mA). Část proudu se nevrací nulákem, ale teče jinudy — přes PE nebo přes člověka." % (e.value * 1000.0)
-		SimEvent.Type.SHOCK:
-			if e.severe:
-				return "[color=red]RÁNA![/color] Tělem prošlo %.0f mA. Nad 30 mA hrozí zástava srdce. Před prací vypni jistič a ověř beznapětí zkoušečkou." % (e.value * 1000.0)
-			return "[color=yellow]Kopla tě elektřina[/color]: %.0f mA tělem. Nepříjemné, ale pod hranicí 30 mA." % (e.value * 1000.0)
-		SimEvent.Type.CABLE_OVERLOAD:
-			return "[color=yellow]Kabel %s je přetížený[/color]: %.1f A nad jeho dovolený proud. Hřeje se." % [e.element_id, e.value]
-		SimEvent.Type.CABLE_DAMAGED:
-			return "[color=red]Kabel %s se přehřál[/color] a poškodil izolaci. V reálu hrozí požár — jistič měl být menší nebo kabel silnější." % e.element_id
-	return "Událost %s" % str(e.type)
+func _level_color(e: SimEvent) -> String:
+	match EventText.level(e):
+		EventText.Level.TRIP:
+			return "orange"
+		EventText.Level.DANGER:
+			return "red"
+	return "yellow"
 
 
 func _log(text: String) -> void:
 	if log_label != null:
-		log_label.append_text("[%s] %s\n" % [_fmt_time(sim.time if sim != null else 0.0), text])
+		log_label.append_text("[%s] %s\n" % [EventText.format_time(sim.time if sim != null else 0.0), text])
 
 
 func _onoff(on: bool) -> String:
@@ -368,11 +360,6 @@ func _nice(id: String) -> String:
 		"primotop": return "Přímotop 2000 W"
 		"pracka": return "Pračka 2200 W"
 	return id
-
-
-func _fmt_time(t: float) -> String:
-	var s := int(t)
-	return "%d:%02d" % [s / 60, s % 60]
 
 
 func _take_screenshot_and_quit() -> void:

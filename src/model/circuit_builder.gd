@@ -113,11 +113,11 @@ static func display_name(inst: Installation, sim_id: String) -> String:
 	if inst.devices.has(dev_id) and dev_id != Installation.PANEL_ID:
 		var d: PlacedDevice = inst.devices[dev_id]
 		if suffix.is_empty():
-			if d.type_id == "light" or d.type_id == "socket" or d.type_id.begins_with("switch"):
+			if d.type_id == "light" or d.type_id == "socket" or d.type_id == "junction_box" or d.type_id.begins_with("switch"):
 				return _device_name(inst, dev_id)
 		elif d.type_id == "socket" and not d.appliance.is_empty():
 			var spec: Dictionary = Catalog.appliance(d.appliance)
-			return "%s %s %s" % [spec["name"], _tr("v zásuvce"), _ordinal(inst, d)]
+			return "%s %s %s" % [spec["name"], _tr("v zásuvce"), ordinal(inst, d)]
 	return sim_id
 
 
@@ -127,18 +127,18 @@ static func _device_name(inst: Installation, dev_id: String) -> String:
 		"panel":
 			return _tr("Rozvodnice")
 		"light":
-			return "%s %s" % [_tr("Světlo"), _ordinal(inst, d)]
+			return "%s %s" % [_tr("Světlo"), ordinal(inst, d)]
 		"socket":
-			return "%s %s" % [_tr("Zásuvka"), _ordinal(inst, d)]
+			return "%s %s" % [_tr("Zásuvka"), ordinal(inst, d)]
 		"junction_box":
-			return "%s %s" % [_tr("Odbočná krabice"), _ordinal(inst, d)]
+			return "%s %s" % [_tr("Krabice"), ordinal(inst, d)]
 	if d.type_id.begins_with("switch"):
-		return "%s %s" % [_tr("Vypínač"), _ordinal(inst, d)]
+		return "%s %s" % [_tr("Vypínač"), ordinal(inst, d)]
 	return dev_id
 
 
 ## 1-based position among devices of the same family (all switches count together).
-static func _ordinal(inst: Installation, d: PlacedDevice) -> String:
+static func ordinal(inst: Installation, d: PlacedDevice) -> String:
 	var n: int = 0
 	var is_switch: bool = d.type_id.begins_with("switch")
 	for id: String in inst.devices:

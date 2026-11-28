@@ -1,0 +1,211 @@
+extends PanelContainer
+## Right panel: what is selected, its price and live values; installation price at the bottom.
+
+const TITLE_SIZE: int = 28
+const BUTTON_HEIGHT: int = 48
+const COL_MUTED := Color(0.68, 0.7, 0.74)
+const COL_ON := Color(0.45, 0.9, 0.5)
+const COL_OFF := Color(1.0, 0.6, 0.35)
+
+var ctl: EditorController
+var _content: VBoxContainer
+var _price: Label
+var _built_key: String = "?"
+var _live: Array[Dictionary] = []  # {node: Control, fn: Callable} refreshed every frame
+
+
+func setup(ctl_: EditorController) -> void:
+	ctl = ctl_
+	custom_minimum_size = Vector2(380, 0)
+	var outer: VBoxContainer = VBoxContainer.new()
+	add_child(outer)
+	_content = VBoxContainer.new()
+	_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_content.add_theme_constant_override("separation", 8)
+	outer.add_child(_content)
+	outer.add_child(HSeparator.new())
+	_price = Label.new()
+	_price.add_theme_font_size_override("font_size", TITLE_SIZE)
+	outer.add_child(_price)
+
+
+func refresh() -> void:
+	var key: String = "%s:%d" % [ctl.selected, ctl.inst.revision]
+	if key != _built_key:
+		_built_key = key
+		_rebuild()
+	for item: Dictionary in _live:
+		(item["fn"] as Callable).call(item["node"])
+	_price.text = tr("Cena instalace: %s Kč") % _money(ctl.inst.total_price())
+
+
+func _rebuild() -> void:
+	for ch: Node in _content.get_children():
+		ch.queue_free()
+	_live.clear()
+	var sel: String = ctl.selected
+	if ctl.inst.devices.has(sel):
+		_build_device(ctl.inst.devices[sel])
+	elif ctl.inst.cables.has(sel):
+		_build_cable(ctl.inst.cables[sel])
+	else:
+		var hint: Label = _label(tr("Vyber prvek nástrojem Ruka"))
+		hint.add_theme_color_override("font_color", COL_MUTED)
+
+
+# ---- devices ----
+
+func _build_device(d: PlacedDevice) -> void:
+	var spec: Dictionary = Catalog.device(d.type_id)
+	var title: String = tr("Rozvodnice") if d.id == Installation.PANEL_ID else CircuitBuilder.display_name(ctl.inst, d.id)
+	_title(title)
+	_muted(str(spec["name"]))
+	if d.id != Installation.PANEL_ID:
+		_muted(tr("Cena: %s Kč") % _money(float(spec["price"])))
+	var id: String = d.id
+	match d.type_id:
+		"light":
+			_live_label(func(l: Label) -> void:
+				var st: Dictionary = ctl.device_state(id)
+				var lit: bool = bool(st.get("lit", false))
+				l.text = tr("Svítí") if lit else tr("Nesvítí")
+				l.add_theme_color_override("font_color", COL_ON if lit else COL_MUTED))
+			_live_label(func(l: Label) -> void:
+				var st: Dictionary = ctl.device_state(id)
+				l.text = tr("Napětí: %s V   Proud: %s A") % [_num(float(st.get("voltage", 0.0)), 0), _num(float(st.get("current", 0.0)), 2)])
+		"socket":
+			_live_label(func(l: Label) -> void:
+				l.text = tr("Napětí: %s V") % _num(float(ctl.device_state(id).get("voltage", 0.0)), 0))
+			_label(tr("Spotřebič:"))
+			_appliance_picker(d)
+			if not d.appliance.is_empty():
+				_live_label(func(l: Label) -> void:
+					var st: Dictionary = ctl.device_state(id)
+					var on: bool = bool(st.get("appliance_on", false))
+					l.text = (tr("Zapnutý, odebírá %s A") % _num(float(st.get("current", 0.0)), 1)) if on else tr("Vypnutý")
+					l.add_theme_color_override("font_color", COL_ON if on else COL_MUTED))
+				_hint(tr("Klikni Rukou na zásuvku = zapnout / vypnout spotřebič."))
+		"junction_box":
+			_label(tr("Svorek WAGO: %d") % d.wagos.size())
+		"panel":
+			_build_panel(d)
+	if d.type_id.begins_with("switch"):
+		_hint(tr("Klikni Rukou na vypínač = přepnout."))
+	if d.type_id in ["junction_box", "socket", "light", "panel"] or d.type_id.begins_with("switch"):
+		var b: Button = _button(tr("Otevřít detail"))
+		b.pressed.connect(func() -> void: ctl.open_detail(id))
+		_hint(tr("(nebo dvojklik na prvek)"))
+
+
+func _appliance_picker(d: PlacedDevice) -> void:
+	var ob: OptionButton = OptionButton.new()
+	ob.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)
+	ob.focus_mode = Control.FOCUS_NONE
+	var ids: Array[String] = [""]
+	ob.add_item(tr("— nic —"))
+	for app: String in ["kettle", "heater", "washer", "lamp", "washer_faulty"]:
+		var spec: Dictionary = Catalog.appliance(app)
+		ob.add_item("%s (%s W)" % [spec["name"], _num(float(spec["power"]), 0)])
+		ids.append(app)
+	ob.selected = ids.find(d.appliance)
+	var id: String = d.id
+	ob.item_selected.connect(func(i: int) -> void: ctl.set_appliance(id, ids[i]))
+	_content.add_child(ob)
+
+
+func _build_panel(d: PlacedDevice) -> void:
+	if d.din.is_empty():
+		_hint(tr("Rozvodnice je zatím prázdná. Přístroje se vkládají v detailu."))
+		return
+	_label(tr("Přístroje (klikni = zapnout / vypnout):"))
+	for dn: Dictionary in d.din:
+		var din_id: String = dn["id"]
+		var din_name: String = str(Catalog.din(dn["type"])["name"])
+		var b: Button = _button("")
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.pressed.connect(func() -> void: ctl.toggle_din(din_id))
+		_live.append({"node": b, "fn": func(btn: Button) -> void:
+			var st: Dictionary = ctl.device_state(din_id)
+			var closed: bool = bool(st.get("closed", false))
+			var txt: String = "%s: %s" % [din_name, tr("ZAP") if closed else tr("VYP")]
+			if closed and st.has("current"):
+				txt += "  %s A" % _num(float(st["current"]), 1)
+			btn.text = txt
+			btn.add_theme_color_override("font_color", COL_ON if closed else COL_OFF)
+			btn.add_theme_color_override("font_hover_color", COL_ON if closed else COL_OFF)})
+
+
+# ---- cables ----
+
+func _build_cable(c: Cable) -> void:
+	var spec: Dictionary = Catalog.cable(c.type_id)
+	_title(CircuitBuilder.display_name(ctl.inst, c.wire_ids[0]) if not c.wire_ids.is_empty() else c.id)
+	_muted(str(spec["name"]))
+	var length: float = c.length(ctl.inst)
+	_muted(tr("Délka: %s m   Cena: %s Kč") % [_num(length, 1), _money(length * float(spec["price_per_m"]))])
+	var cid: String = c.id
+	_live_label(func(l: Label) -> void:
+		var texts: Array[String] = [tr("Bez napětí"), tr("Pod napětím"), tr("Hřeje se"), tr("Přetížený / poškozený")]
+		var st: int = ctl.cable_state(cid)
+		l.text = texts[st]
+		l.add_theme_color_override("font_color", [COL_MUTED, COL_ON, COL_OFF, Color(1.0, 0.35, 0.3)][st]))
+	_live_label(func(l: Label) -> void:
+		var cur: float = 0.0
+		var iz: float = 0.0
+		for wid: String in (ctl.inst.cables[cid] as Cable).wire_ids:
+			var w: Conductor = ctl.sim.circuit.get_element(wid) as Conductor
+			if w != null:
+				cur = maxf(cur, w.current)
+				iz = w.iz()
+		l.text = tr("Proud: %s A (smí max. %s A)") % [_num(cur, 1), _num(iz, 0)])
+
+
+# ---- widgets ----
+
+func _label(text: String) -> Label:
+	var l: Label = Label.new()
+	l.text = text
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_content.add_child(l)
+	return l
+
+
+func _title(text: String) -> void:
+	var l: Label = _label(text)
+	l.add_theme_font_size_override("font_size", TITLE_SIZE)
+
+
+func _muted(text: String) -> void:
+	_label(text).add_theme_color_override("font_color", COL_MUTED)
+
+
+func _hint(text: String) -> void:
+	var l: Label = _label(text)
+	l.add_theme_color_override("font_color", COL_MUTED)
+	l.add_theme_font_size_override("font_size", 18)
+
+
+func _live_label(fn: Callable) -> void:
+	_live.append({"node": _label(""), "fn": fn})
+
+
+func _button(text: String) -> Button:
+	var b: Button = Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)
+	b.focus_mode = Control.FOCUS_NONE
+	_content.add_child(b)
+	return b
+
+
+static func _num(v: float, decimals: int) -> String:
+	return (("%." + str(decimals) + "f") % v).replace(".", ",")
+
+
+static func _money(v: float) -> String:
+	var s: String = str(int(roundf(v)))
+	var out: String = ""
+	while s.length() > 3:
+		out = " " + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return s + out

@@ -22,7 +22,6 @@ func _init(ctl_: EditorController, device_id_: String) -> void:
 # ---- layout ----
 
 func layout() -> Dictionary:
-	var inst: Installation = ctl.inst
 	var din: Array[Dictionary] = []
 	var points: Array[Dictionary] = []
 	if device_id == Installation.PANEL_ID:
