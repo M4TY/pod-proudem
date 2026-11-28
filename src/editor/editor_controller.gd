@@ -195,26 +195,39 @@ func _click_cable(p: Vector2) -> void:
 
 
 func _click_delete(p: Vector2) -> void:
-	var dev: String = device_at(p)
-	if dev != "":
-		if dev == Installation.PANEL_ID:
-			message = tr("Rozvodnici nelze smazat.")
-			return
-		inst.remove_device(dev)
-		if detail_device == dev:
+	var target: String = device_at(p)
+	if target == "":
+		target = cable_at(p)
+	if target == "":
+		message = tr("Tady není co smazat.")
+		return
+	_delete(target)
+
+
+## Deletes the selected device or cable (Del key).
+func delete_selected() -> void:
+	if selected != "":
+		_delete(selected)
+
+
+## One place for the delete rules: panel refused, draft/selection/detail cleaned up.
+func _delete(id: String) -> void:
+	if id == Installation.PANEL_ID:
+		message = tr("Rozvodnici nelze smazat.")
+		return
+	if inst.devices.has(id):
+		if cable_from == id:
+			cancel()
+		inst.remove_device(id)
+		if detail_device == id:
 			detail_device = ""
-		if selected == dev:
-			selected = ""
-		message = ""
+	elif inst.cables.has(id):
+		inst.remove_cable(id)
+	else:
 		return
-	var cab: String = cable_at(p)
-	if cab != "":
-		inst.remove_cable(cab)
-		if selected == cab:
-			selected = ""
-		message = ""
-		return
-	message = tr("Tady není co smazat.")
+	if selected == id:
+		selected = ""
+	message = ""
 
 
 ## Plugs an appliance ("" = unplug) into a socket.

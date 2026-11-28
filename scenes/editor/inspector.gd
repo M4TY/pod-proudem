@@ -69,7 +69,7 @@ func _build_device(d: PlacedDevice) -> void:
 				var st: Dictionary = ctl.device_state(id)
 				var lit: bool = bool(st.get("lit", false))
 				l.text = tr("Svítí") if lit else tr("Nesvítí")
-				l.add_theme_color_override("font_color", COL_ON if lit else COL_MUTED))
+				_set_color(l, "font_color", COL_ON if lit else COL_MUTED))
 			_live_label(func(l: Label) -> void:
 				var st: Dictionary = ctl.device_state(id)
 				l.text = tr("Napětí: %s V   Proud: %s A") % [_num(float(st.get("voltage", 0.0)), 0), _num(float(st.get("current", 0.0)), 2)])
@@ -83,7 +83,7 @@ func _build_device(d: PlacedDevice) -> void:
 					var st: Dictionary = ctl.device_state(id)
 					var on: bool = bool(st.get("appliance_on", false))
 					l.text = (tr("Zapnutý, odebírá %s A") % _num(float(st.get("current", 0.0)), 1)) if on else tr("Vypnutý")
-					l.add_theme_color_override("font_color", COL_ON if on else COL_MUTED))
+					_set_color(l, "font_color", COL_ON if on else COL_MUTED))
 				_hint(tr("Klikni Rukou na zásuvku = zapnout / vypnout spotřebič."))
 		"junction_box":
 			_label(tr("Svorek WAGO: %d") % d.wagos.size())
@@ -131,8 +131,8 @@ func _build_panel(d: PlacedDevice) -> void:
 			if closed and st.has("current"):
 				txt += "  %s A" % _num(float(st["current"]), 1)
 			btn.text = txt
-			btn.add_theme_color_override("font_color", COL_ON if closed else COL_OFF)
-			btn.add_theme_color_override("font_hover_color", COL_ON if closed else COL_OFF)})
+			_set_color(btn, "font_color", COL_ON if closed else COL_OFF)
+			_set_color(btn, "font_hover_color", COL_ON if closed else COL_OFF)})
 
 
 # ---- cables ----
@@ -148,7 +148,7 @@ func _build_cable(c: Cable) -> void:
 		var texts: Array[String] = [tr("Bez napětí"), tr("Pod napětím"), tr("Hřeje se"), tr("Přetížený / poškozený")]
 		var st: int = ctl.cable_state(cid)
 		l.text = texts[st]
-		l.add_theme_color_override("font_color", [COL_MUTED, COL_ON, COL_OFF, Color(1.0, 0.35, 0.3)][st]))
+		_set_color(l, "font_color", [COL_MUTED, COL_ON, COL_OFF, Color(1.0, 0.35, 0.3)][st]))
 	_live_label(func(l: Label) -> void:
 		var cur: float = 0.0
 		var iz: float = 0.0
@@ -209,3 +209,9 @@ static func _money(v: float) -> String:
 		out = " " + s.substr(s.length() - 3) + out
 		s = s.substr(0, s.length() - 3)
 	return s + out
+
+
+## Sets a theme colour override only when it differs (avoids a theme update every frame).
+static func _set_color(c: Control, prop: StringName, col: Color) -> void:
+	if not c.has_theme_color_override(prop) or c.get_theme_color(prop) != col:
+		c.add_theme_color_override(prop, col)

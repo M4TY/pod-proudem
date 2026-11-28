@@ -6,6 +6,7 @@ const PX_PER_M: float = 120.0
 const ZOOM_MIN: float = 0.5
 const ZOOM_MAX: float = 4.0
 const ZOOM_STEP: float = 1.15
+const PAN_GESTURE_SPEED: float = 20.0  # px per trackpad pan-gesture unit
 const FIT_MARGIN: float = 0.7  # m around the walls when fitting
 const GRID_STEP: float = 0.5  # m
 const MARKER_R: float = 0.15  # m, device marker radius at zoom 1
@@ -50,6 +51,8 @@ var _mouse: Vector2 = Vector2(-1000, -1000)
 var _mouse_inside: bool = false
 var _panning: bool = false
 var _doors: Array[Dictionary] = []
+var _info: Dictionary = {}  # device id -> {inward, wall_dir, label, sub}; static per revision
+var _info_revision: int = -1
 
 
 func setup(ctl_: EditorController) -> void:
@@ -120,6 +123,16 @@ func _gui_input(event: InputEvent) -> void:
 			if space_held:
 				space_panned = true
 		accept_event()
+	elif event is InputEventMagnifyGesture:
+		var mg: InputEventMagnifyGesture = event
+		_mouse = mg.position
+		_zoom_at(mg.position, mg.factor)
+		accept_event()
+	elif event is InputEventPanGesture:
+		var pg: InputEventPanGesture = event
+		origin -= pg.delta * PAN_GESTURE_SPEED
+		_user_moved = true
+		accept_event()
 	elif event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
 		_mouse = mb.position
@@ -143,6 +156,14 @@ func _gui_input(event: InputEvent) -> void:
 						ctl.click(w)
 		accept_event()
 	queue_redraw()
+
+
+## Forget held keys/buttons when the window loses focus (the release would never arrive).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		space_held = false
+		space_panned = false
+		_panning = false
 
 
 func _zoom_at(screen_pos: Vector2, factor: float) -> void:
@@ -289,7 +310,7 @@ func _draw_devices(hov: Dictionary) -> void:
 			draw_arc(c, ring_r, 0.0, TAU, 40, COL_SELECT, 4.0, true)
 		elif id == hovered or id == ctl.cable_from:
 			draw_arc(c, ring_r, 0.0, TAU, 40, COL_DELETE if ctl.tool == EditorTool.Tool.DELETE else COL_HOVER, 4.0, true)
-		draw_marker(self, d.type_id, c, r, lit, 1.0, _wall_dir(d))
+		draw_marker(self, d.type_id, c, r, lit, 1.0, _device_info(d)["wall_dir"])
 		if d.type_id == "socket" and not d.appliance.is_empty():
 			var on: bool = bool(st.get("appliance_on", false)) and float(st.get("current", 0.0)) > SimConstants.LIGHT_LIT_CURRENT
 			var badge: Vector2 = c + Vector2(r * 0.75, -r * 0.75)
@@ -349,10 +370,24 @@ static func draw_marker(ci: CanvasItem, type_id: String, c: Vector2, r: float, l
 				ci.draw_string(font, c + Vector2(-tw.x / 2.0, fs * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
 
 
-## Direction along the wall a device sits on (screen-right or screen-down).
-func _wall_dir(d: PlacedDevice) -> Vector2:
-	var n: Vector2 = _inward(d)
-	return Vector2.RIGHT if n == Vector2.ZERO or absf(n.y) > absf(n.x) else Vector2.DOWN
+## Static per-device drawing data, recomputed only when the installation changes.
+func _device_info(d: PlacedDevice) -> Dictionary:
+	if _info_revision != ctl.inst.revision:
+		_info.clear()
+		_info_revision = ctl.inst.revision
+	if not _info.has(d.id):
+		var n: Vector2 = _inward(d)
+		var sub: String = ""
+		if d.type_id == "socket" and not d.appliance.is_empty():
+			sub = str(Catalog.appliance(d.appliance)["name"])
+		_info[d.id] = {
+			"inward": n,
+			# direction along the wall (screen-right or screen-down)
+			"wall_dir": Vector2.RIGHT if n == Vector2.ZERO or absf(n.y) > absf(n.x) else Vector2.DOWN,
+			"label": short_label(d),
+			"sub": sub,
+		}
+	return _info[d.id]
 
 
 ## Inward normal (towards a room) of the wall a device sits on; ZERO for ceiling devices.
@@ -388,11 +423,10 @@ func short_label(d: PlacedDevice) -> String:
 
 ## Label beside the marker, on the room side, so cables entering the device do not cover it.
 func _draw_label(font: Font, d: PlacedDevice, c: Vector2, r: float) -> void:
-	var text: String = short_label(d)
-	var sub: String = ""
-	if d.type_id == "socket" and not d.appliance.is_empty():
-		sub = str(Catalog.appliance(d.appliance)["name"])
-	var n: Vector2 = _inward(d)
+	var info: Dictionary = _device_info(d)
+	var text: String = info["label"]
+	var sub: String = info["sub"]
+	var n: Vector2 = info["inward"]
 	var tw: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE).x
 	var pos: Vector2
 	var align_right: bool = false

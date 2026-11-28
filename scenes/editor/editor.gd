@@ -107,7 +107,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				ctl.selected = ""
 			ctl.cancel()
 		KEY_DELETE, KEY_BACKSPACE:
-			_delete_selected()
+			ctl.delete_selected()
 		_:
 			if k.keycode >= KEY_1 and k.keycode <= KEY_9:
 				toolbar.select(k.keycode - KEY_1)
@@ -115,23 +115,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 	get_viewport().set_input_as_handled()
 	_refresh()
-
-
-func _delete_selected() -> void:
-	var sel: String = ctl.selected
-	if sel == Installation.PANEL_ID:
-		ctl.message = tr("Rozvodnici nelze smazat.")
-		return
-	if ctl.inst.devices.has(sel):
-		ctl.inst.remove_device(sel)
-		if ctl.detail_device == sel:
-			ctl.detail_device = ""
-	elif ctl.inst.cables.has(sel):
-		ctl.inst.remove_cable(sel)
-	else:
-		return
-	ctl.selected = ""
-	ctl.message = ""
 
 
 # ---- screenshots ----

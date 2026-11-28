@@ -289,3 +289,34 @@ func test_cable_tool_without_type_rejected() -> void:
 	ctl.click(Vector2(5.5, 4.0))
 	assert_eq(ctl.cable_from, "")
 	assert_true(ctl.message != "")
+
+
+func test_delete_selected_device_cancels_draft() -> void:
+	var s: String = _socket_ctl()
+	ctl.set_tool(EditorController.Tool.CABLE, "cyky_3x2_5")
+	ctl.click(Vector2(1.0, 0.0))
+	assert_eq(ctl.cable_from, s)
+	ctl.selected = s
+	ctl.delete_selected()
+	assert_true(not ctl.inst.devices.has(s))
+	assert_eq(ctl.cable_from, "")
+	assert_eq(ctl.cable_draft.size(), 0)
+	assert_eq(ctl.selected, "")
+	ctl.click(Vector2(5.5, 4.0))
+	assert_eq(ctl.cable_from, "panel", "new cable can start")
+
+
+func test_delete_selected_cable_and_panel_refused() -> void:
+	var s: String = _socket_ctl()
+	var c: String = ctl.inst.add_cable("cyky_3x2_5", "panel", s, PackedVector2Array())
+	ctl.selected = c
+	ctl.delete_selected()
+	assert_eq(ctl.inst.cables.size(), 0)
+	assert_eq(ctl.selected, "")
+	ctl.selected = "panel"
+	ctl.delete_selected()
+	assert_true(ctl.inst.devices.has("panel"))
+	assert_true(ctl.message != "")
+	ctl.selected = ""
+	ctl.delete_selected()
+	assert_eq(ctl.inst.devices.size(), 2)

@@ -97,7 +97,7 @@ func refresh() -> void:
 		var active: bool = ctl.paused if i == 0 else (not ctl.paused and is_equal_approx(ctl.speed, _speeds[i]))
 		_speed_buttons[i].disabled = active and i != 0
 		if i == 0:
-			_speed_buttons[i].add_theme_color_override("font_color", COL_INFO if ctl.paused else Color.WHITE)
+			_set_color(_speed_buttons[i], "font_color", COL_INFO if ctl.paused else Color.WHITE)
 			_speed_buttons[i].text = tr("Spustit") if ctl.paused else tr("Pauza")
 	_time.text = tr("Čas %s") % EventText.format_time(ctl.sim.time) + ("  " + tr("(pauza)") if ctl.paused else "")
 	_message.text = ctl.message
@@ -134,3 +134,9 @@ func _color(e: SimEvent) -> Color:
 		EventText.Level.DANGER:
 			return COL_DANGER
 	return COL_INFO
+
+
+## Sets a theme colour override only when it differs (avoids a theme update every frame).
+static func _set_color(c: Control, prop: StringName, col: Color) -> void:
+	if not c.has_theme_color_override(prop) or c.get_theme_color(prop) != col:
+		c.add_theme_color_override(prop, col)
