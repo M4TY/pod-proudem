@@ -241,3 +241,48 @@ func test_ohmmeter_insulation_l_pe_dead_socket() -> void:
 	var m: Dictionary = Instruments.ohmmeter(ctl, k1 + "/L", k1 + "/PE")
 	assert_true(m["ok"])
 	assert_eq(m["text"], "∞ (rozpojeno)", "insulation intact")
+
+
+## B10 off while ~18 A flows on B16: the house floor rises, but the dead hallway still measures.
+func test_ohmmeter_dead_circuit_measures_while_other_circuit_loaded() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var ids: Dictionary = setup[1]
+	var light: String = ids["light"]
+	ctl.set_appliance(ids["k1"], "kettle")
+	ctl.set_appliance(ids["k2"], "heater")
+	ctl.tick(0.1)
+	_off(ctl, "b10_1")
+	assert_true((ctl.sim.circuit.get_element("b16_1") as Breaker).closed, "B16 holds the load")
+	var ln: Dictionary = Instruments.ohmmeter(ctl, light + "/L", light + "/N")
+	assert_true(ln["ok"], "L-N of the dead light: " + str(ln))
+	assert_near(ln["value"], 230.0 * 230.0 / 60.0, 881.67 * 0.05, "lamp resistance")
+	var pe: Dictionary = Instruments.ohmmeter(ctl, light + "/PE", Installation.PANEL_ID + "/bar.PE")
+	assert_true(pe["ok"], "PE continuity: " + str(pe))
+	assert_true(float(pe["value"]) < 1.0, "PE light -> bar is a few tenths of an ohm: " + str(pe["value"]))
+	ctl.toggle_din("b10_1")
+	ctl.tick(0.1)
+	var live: Dictionary = Instruments.ohmmeter(ctl, light + "/L", light + "/N")
+	assert_true(not live["ok"], "B10 on -> refused")
+	assert_eq(live["text"], "Pod napětím!")
+
+
+func test_clamp_note_cancels_on_l_n_cable() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var k1: String = (setup[1] as Dictionary)["k1"]
+	ctl.set_appliance(k1, "kettle")
+	ctl.tick(0.1)
+	var m: Dictionary = Instruments.clamp_cable(ctl, _cable_between(ctl, Installation.PANEL_ID, k1))
+	assert_eq(m["note"], "Proud tam i zpět teče stejným kabelem — kleště ukazují jen únik.")
+
+
+## The traveller cable between the stair switch and the cross switch carries current on one core only.
+func test_clamp_note_on_traveller_cable() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var ids: Dictionary = setup[1]
+	assert_true(bool(ctl.device_state(ids["light"])["lit"]), "hallway light on")
+	var m: Dictionary = Instruments.clamp_cable(ctl, _cable_between(ctl, ids["s1"], ids["s7"]))
+	assert_true(float(m["value"]) > 0.2, "net current of the lamp: " + str(m["value"]))
+	assert_eq(m["note"], "Proud se nevrací stejným kabelem — kleště ukazují proud v kabelu.")

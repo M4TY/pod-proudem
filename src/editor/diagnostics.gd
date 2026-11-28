@@ -25,6 +25,8 @@ static func explain(ctl: EditorController, device_id: String) -> Array[String]:
 	if d.type_id == "light":
 		if bool(st.get("lit", false)) and _fully_supplied(ctl, device_id, st):
 			out.append(_tr("Funguje."))
+		elif bool(st.get("lit", false)) and _swapped(ctl, device_id, st):
+			out.append(_tr("Svítí, ale L a N jsou na svorkách prohozené — fáze má být na L."))
 		else:
 			out.append_array(_wiring_or_unknown(ctl, device_id))
 	else:
@@ -43,6 +45,8 @@ static func explain(ctl: EditorController, device_id: String) -> Array[String]:
 			out.append_array(_wiring(ctl, device_id))
 		elif app.current > SimConstants.LIGHT_LIT_CURRENT and _fully_supplied(ctl, device_id, st):
 			out.append(_tr("Funguje."))
+		elif app.current > SimConstants.LIGHT_LIT_CURRENT and _swapped(ctl, device_id, st):
+			out.append(_tr("Zásuvka funguje, ale L a N jsou prohozené — fáze má být na L."))
 		else:
 			out.append_array(_wiring_or_unknown(ctl, device_id))
 	var overload: String = _overload(ctl, device_id)
@@ -59,7 +63,7 @@ static func circuit_of(ctl: EditorController, device_id: String) -> String:
 
 ## circuit_of() without syncing the simulation first.
 static func _circuit_of(ctl: EditorController, device_id: String) -> String:
-	var r: Dictionary = _search(_graph(ctl, true), SUPPLY_L, device_id + "/L", true, [])
+	var r: Dictionary = _search(_graph(ctl, true), SUPPLY_L, device_id + "/L", true, [], false)
 	if r["found"]:
 		for e: Dictionary in r["path"]:
 			if e["kind"] == Kind.BREAKER:
@@ -74,6 +78,15 @@ static func _fully_supplied(ctl: EditorController, device_id: String, st: Dictio
 	if float(st.get("voltage", 0.0)) < SimConstants.DIAG_FULL_VOLTAGE:
 		return false
 	return _search(_graph(ctl, false), BAR_N, device_id + "/N", false, [BAR_PE])["found"]
+
+
+## The device works at full voltage, but the phase reaches it on N while L is not on the phase side.
+static func _swapped(ctl: EditorController, device_id: String, st: Dictionary) -> bool:
+	if float(st.get("voltage", 0.0)) < SimConstants.DIAG_FULL_VOLTAGE:
+		return false
+	var full: Dictionary = _graph(ctl, true)
+	return _search(full, SUPPLY_L, device_id + "/N", false, [])["found"] \
+		and not _search(full, SUPPLY_L, device_id + "/L", false, [])["found"]
 
 
 static func _wiring_or_unknown(ctl: EditorController, device_id: String) -> Array[String]:
@@ -102,6 +115,9 @@ static func _wiring(ctl: EditorController, device_id: String) -> Array[String]:
 	if not series.is_empty():
 		return [series] as Array[String]
 	if not phase["found"]:
+		var miswired: String = _miswired_switch(ctl, _search(full, SUPPLY_L, l_term, true, [], false))
+		if not miswired.is_empty():
+			return [miswired] as Array[String]
 		return [_unreached(ctl, full, l_term, device_id, true)] as Array[String]
 	if int(phase["cost"]) > 0:
 		return [_open_sentence(ctl, local, device_id, phase["path"])] as Array[String]
@@ -114,6 +130,9 @@ static func _wiring(ctl: EditorController, device_id: String) -> Array[String]:
 	# neutral: strictly from the N bar, never back through the DIN poles or over the PE bar
 	var neutral: Dictionary = _search(local, BAR_N, n_term, true, [BAR_PE])
 	if not neutral["found"]:
+		var miswired_n: String = _miswired_switch(ctl, _search(local, BAR_N, n_term, true, [BAR_PE], false))
+		if not miswired_n.is_empty():
+			return [miswired_n] as Array[String]
 		if n_on_pe:
 			return [_tr("Nulák je spojený s PE — patří na lištu N, ne na PE.")] as Array[String]
 		return [_unreached(ctl, local, n_term, device_id, false)] as Array[String]
@@ -156,6 +175,27 @@ static func _is_load(ctl: EditorController, dev: String) -> bool:
 	return d.type_id == "light" or (d.type_id == "socket" and not d.appliance.is_empty())
 
 
+## A path found only when switch positions are ignored: names the stair or cross switch whose two
+## contacts on the path can never be closed at the same time. "" when there is no such path.
+static func _miswired_switch(ctl: EditorController, free: Dictionary) -> String:
+	if not free["found"]:
+		return ""
+	var need: Dictionary = {}  # switch id -> required position
+	for e: Dictionary in free["path"]:
+		var req: int = int(e["req"])
+		if req < 0:
+			continue
+		var el: String = e["el"]
+		if need.has(el) and int(need[el]) != req:
+			var name: String = CircuitBuilder.display_name(ctl.inst, el)
+			var sw: SwitchElement = ctl.sim.circuit.get_element(el) as SwitchElement
+			if sw != null and sw.kind == SwitchElement.Kind.CROSS_7:
+				return _tr("%s je zapojený špatně — křížový vypínač propojuje A1/A2 s B1/B2 — zkontroluj zapojení.") % name
+			return _tr("%s je zapojený špatně — přívod patří na svorku C (společnou).") % name
+		need[el] = req
+	return ""
+
+
 ## Names the first open element on the path.
 static func _open_sentence(ctl: EditorController, local: Dictionary, device_id: String, path: Array) -> String:
 	var inst: Installation = ctl.inst
@@ -168,7 +208,7 @@ static func _open_sentence(ctl: EditorController, local: Dictionary, device_id: 
 			Kind.RCD:
 				if _faulty_appliance(inst, device_id):
 					return _tr("Chránič vybavil kvůli poruše spotřebiče v této zásuvce (průraz na kostru) — odpoj ho.")
-				return _tr("Chránič vybavil — zapni ho.")
+				return _tr("Chránič vybavil — najdi poruchu na okruzích za chráničem, pak ho zapni.")
 			Kind.BREAKER:
 				var out_node: String = Installation.PANEL_ID + "/" + str(e["el"]) + "/out"
 				var behind: Array[String] = _component(local, out_node, [], true)
@@ -303,7 +343,7 @@ static func _graph(ctl: EditorController, with_din: bool) -> Dictionary:
 		if sw == null or not (inst.devices[id] as PlacedDevice).type_id.begins_with("switch"):
 			continue
 		for ct: Array in _contacts(sw):
-			_edge(g, id + "/" + str(ct[0]), id + "/" + str(ct[1]), not bool(ct[2]), id, Kind.SWITCH, int(ct[3]))
+			_edge(g, id + "/" + str(ct[0]), id + "/" + str(ct[1]), not bool(ct[2]), id, Kind.SWITCH, int(ct[3]), int(ct[4]))
 	if not with_din:
 		return g
 	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
@@ -328,62 +368,95 @@ static func _graph(ctl: EditorController, with_din: bool) -> Dictionary:
 	return g
 
 
-## Every contact a switch can make: [terminal, terminal, closed, gang] (mirrors SwitchElement.branches()).
-## The gang is the rocker index for SERIES_5 and -1 for single-rocker switches.
+## Every contact a switch can make: [terminal, terminal, closed, gang, req] (mirrors SwitchElement.branches()).
+## The gang is the rocker index for SERIES_5 and -1 for single-rocker switches. `req` is the rocker
+## position (0/1) that closes the contact on a stair or cross switch, whose contacts exclude each
+## other; -1 for contacts that never exclude another.
 static func _contacts(sw: SwitchElement) -> Array:
 	var s0: bool = sw.state[0]
 	match sw.kind:
 		SwitchElement.Kind.SINGLE_1:
-			return [["L", "1", s0, -1]]
+			return [["L", "1", s0, -1, -1]]
 		SwitchElement.Kind.SERIES_5:
-			return [["L", "1", s0, 0], ["L", "2", sw.state[1], 1]]
+			return [["L", "1", s0, 0, -1], ["L", "2", sw.state[1], 1, -1]]
 		SwitchElement.Kind.STAIR_6:
-			return [["C", "1", not s0, -1], ["C", "2", s0, -1]]
+			return [["C", "1", not s0, -1, 0], ["C", "2", s0, -1, 1]]
 		SwitchElement.Kind.CROSS_7:
-			return [["A1", "B1", not s0, -1], ["A2", "B2", not s0, -1], ["A1", "B2", s0, -1], ["A2", "B1", s0, -1]]
+			return [["A1", "B1", not s0, -1, 0], ["A2", "B2", not s0, -1, 0], ["A1", "B2", s0, -1, 1], ["A2", "B1", s0, -1, 1]]
 	return []
 
 
-static func _edge(g: Dictionary, a: String, b: String, open: bool, el: String, kind: Kind, gang: int = -1) -> void:
+static func _edge(g: Dictionary, a: String, b: String, open: bool, el: String, kind: Kind, gang: int = -1, req: int = -1) -> void:
 	if not g.has(a):
 		g[a] = []
 	if not g.has(b):
 		g[b] = []
-	(g[a] as Array).append({"to": b, "open": open, "el": el, "kind": kind, "gang": gang})
-	(g[b] as Array).append({"to": a, "open": open, "el": el, "kind": kind, "gang": gang})
+	(g[a] as Array).append({"to": b, "open": open, "el": el, "kind": kind, "gang": gang, "req": req})
+	(g[b] as Array).append({"to": a, "open": open, "el": el, "kind": kind, "gang": gang, "req": req})
 
 
 ## 0-1 BFS (closed edge costs 0, open edge 1; open edges only when `use_open`).
 ## Returns {found, cost, path: Array of edges from start to goal}. `blocked` nodes are never entered.
-static func _search(g: Dictionary, start: String, goal: String, use_open: bool, blocked: Array[String]) -> Dictionary:
-	var dist: Dictionary = {start: 0}
-	var prev: Dictionary = {}  # node -> [previous node, edge]
-	var deque: Array[String] = [start]
+## With open edges and `consistent`, a path never needs two contacts of one stair or cross switch
+## that exclude each other (the search state carries the rocker positions the path relies on).
+static func _search(g: Dictionary, start: String, goal: String, use_open: bool, blocked: Array[String],
+		consistent: bool = true) -> Dictionary:
+	var track: bool = use_open and consistent
+	var start_key: String = start + "|"
+	var dist: Dictionary = {start_key: 0}
+	var prev: Dictionary = {}  # state key -> [previous key, edge]
+	var info: Dictionary = {start_key: [start, {}]}  # state key -> [node, {switch id: position}]
+	var deque: Array[String] = [start_key]
 	while not deque.is_empty():
-		var u: String = deque.pop_front()
+		var uk: String = deque.pop_front()
+		var u: String = info[uk][0]
+		var need: Dictionary = info[uk][1]
 		for e: Dictionary in g.get(u, []):
 			var v: String = e["to"]
 			if blocked.has(v) or (bool(e["open"]) and not use_open):
 				continue
+			var next_need: Dictionary = need
+			if track and int(e["req"]) >= 0:
+				var el: String = e["el"]
+				if need.has(el):
+					if int(need[el]) != int(e["req"]):
+						continue
+				else:
+					next_need = need.duplicate()
+					next_need[el] = int(e["req"])
+			var vk: String = v + "|" + _need_key(next_need)
 			var w: int = 1 if bool(e["open"]) else 0
-			var nd: int = int(dist[u]) + w
-			if dist.has(v) and int(dist[v]) <= nd:
+			var nd: int = int(dist[uk]) + w
+			if dist.has(vk) and int(dist[vk]) <= nd:
 				continue
-			dist[v] = nd
-			prev[v] = [u, e]
+			dist[vk] = nd
+			prev[vk] = [uk, e]
+			info[vk] = [v, next_need]
 			if w == 0:
-				deque.push_front(v)
+				deque.push_front(vk)
 			else:
-				deque.push_back(v)
-	if not dist.has(goal):
+				deque.push_back(vk)
+	var goal_key: String = ""
+	for k: String in dist:
+		if info[k][0] == goal and (goal_key.is_empty() or int(dist[k]) < int(dist[goal_key])):
+			goal_key = k
+	if goal_key.is_empty():
 		return {"found": false, "cost": -1, "path": []}
 	var path: Array = []
-	var node: String = goal
-	while node != start:
-		var step: Array = prev[node]
+	var key: String = goal_key
+	while key != start_key:
+		var step: Array = prev[key]
 		path.push_front(step[1])
-		node = step[0]
-	return {"found": true, "cost": dist[goal], "path": path}
+		key = step[0]
+	return {"found": true, "cost": dist[goal_key], "path": path}
+
+
+static func _need_key(need: Dictionary) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	for el: String in need:
+		parts.append("%s=%d" % [el, int(need[el])])
+	parts.sort()
+	return ",".join(parts)
 
 
 ## Nodes reachable from `start` over all edges (only closed ones when `closed_only`), nearest first.

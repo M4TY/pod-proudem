@@ -239,7 +239,7 @@ func refresh_meter() -> void:
 		var c: Cable = ctl.inst.cables.get(ctl.clamp_target)
 		if c != null and not c.wire_ids.is_empty():
 			probes.append([COL_CLAMP, CircuitBuilder.display_name(ctl.inst, c.wire_ids[0])])
-		caption = tr("Kleště na L + N:")
+		caption = tr("Kleště na celý kabel (bez PE)")
 		var cores: Array = (r.get("cores", []) as Array).duplicate()
 		cores.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return _core_rank(x["name"]) < _core_rank(y["name"]))
 		for core: Dictionary in cores:

@@ -118,7 +118,7 @@ func test_diagnose_rcd_tripped() -> void:
 	ctl.toggle_din("fi1")
 	ctl.tick(0.1)
 	var lines: Array[String] = Diagnostics.explain(ctl, (setup[1] as Dictionary)["k1"])
-	assert_eq(lines[0], "Chránič vybavil — zapni ho.", _joined(lines))
+	assert_eq(lines[0], "Chránič vybavil — najdi poruchu na okruzích za chráničem, pak ho zapni.", _joined(lines))
 
 
 func test_diagnose_main_switch_off() -> void:
@@ -297,7 +297,7 @@ func test_diagnose_faulty_appliance_trips_rcd() -> void:
 	assert_true(not bool(ctl.device_state("fi1")["closed"]), "RCD tripped by the faulty washer")
 	var lines: Array[String] = Diagnostics.explain(ctl, k1)
 	assert_eq(lines[0], "Chránič vybavil kvůli poruše spotřebiče v této zásuvce (průraz na kostru) — odpoj ho.", _joined(lines))
-	assert_eq(Diagnostics.explain(ctl, (setup[1] as Dictionary)["k2"])[0], "Chránič vybavil — zapni ho.", "other sockets")
+	assert_eq(Diagnostics.explain(ctl, (setup[1] as Dictionary)["k2"])[0], "Chránič vybavil — najdi poruchu na okruzích za chráničem, pak ho zapni.", "other sockets")
 
 
 func test_diagnose_neutral_on_pe_without_rcd_on_circuit() -> void:
@@ -366,3 +366,98 @@ func test_diagnose_neutral_on_closed_switched_leg() -> void:
 	assert_eq(Diagnostics.explain(ctl, ids["light"]), ["Nulák prvku %s vede na fázi (svorku L prvku %s)." \
 		% [_name(ctl, ids["light"]), _name(ctl, extra["l2"])]] as Array[String])
 	assert_eq(Diagnostics.explain(ctl, extra["l2"]), ["Funguje."] as Array[String])
+
+
+## A light behind one switch on B10 wired like a single switch: box L to `in_point`, the switch output
+## from `out_point` back to the light. Returns {light, sw}.
+func _single_style_switch(ctl: EditorController, type_id: String, in_point: String, out_point: String) -> Dictionary:
+	var b: AcceptanceBuilder = AcceptanceBuilder.new(ctl)
+	b.insert_typical_panel()
+	b.main_switch(false)
+	var box: String = b.place("junction_box", Vector2(5.5, 1.0))
+	var light: String = b.place("light", Vector2(4.8, 2.0))
+	var sw: String = b.place(type_id, Vector2(4.0, 4.4))
+	var wl: String = b.add_wago(box)
+	var wn: String = b.add_wago(box)
+	var wpe: String = b.add_wago(box)
+	var wsw: String = b.add_wago(box)
+	var p: String = Installation.PANEL_ID
+	var cf: String = b.cable("cyky_3x1_5", p, box)
+	var cs: String = b.cable("cyky_3x1_5", box, sw)
+	var cl: String = b.cable("cyky_3x1_5", box, light)
+	var ok: bool = b.wire_cores(p, cf, "a", {"L": p + "/b10_1/out", "N": p + "/bar.N", "PE": p + "/bar.PE"}) \
+		and b.wire_cores(box, cf, "b", {"L": wl, "N": wn, "PE": wpe}) \
+		and b.wire_cores(box, cs, "a", {"L": wl, "N": wsw}) \
+		and b.wire_cores(sw, cs, "b", {"L": sw + "/" + in_point, "N": sw + "/" + out_point}) \
+		and b.wire_cores(box, cl, "a", {"L": wsw, "N": wn, "PE": wpe}) \
+		and b.wire_cores(light, cl, "b", {"L": light + "/L", "N": light + "/N", "PE": light + "/PE"})
+	assert_true(ok, "single-style hookup wired")
+	b.main_switch(true)
+	ctl.tick(0.1)
+	return {"light": light, "sw": sw}
+
+
+## Each switch position must give the same miswiring sentence; never "přepni ho".
+func _assert_miswired(ctl: EditorController, rig: Dictionary, expected: String) -> void:
+	for i: int in 2:
+		assert_true(not bool(ctl.device_state(rig["light"])["lit"]), "the light never shines")
+		var lines: Array[String] = Diagnostics.explain(ctl, rig["light"])
+		assert_eq(lines[0], expected, _joined(lines))
+		assert_true(not _joined(lines).contains("přepni"), _joined(lines))
+		ctl.toggle_switch(rig["sw"])
+		ctl.tick(0.1)
+
+
+func test_diagnose_stair_switch_wired_as_single() -> void:
+	var ctl: EditorController = EditorController.new(Installation.new_default())
+	var rig: Dictionary = _single_style_switch(ctl, "switch_6", "1", "2")
+	_assert_miswired(ctl, rig, "%s je zapojený špatně — přívod patří na svorku C (společnou)." % _name(ctl, rig["sw"]))
+
+
+func test_diagnose_cross_switch_wired_as_single() -> void:
+	var ctl: EditorController = EditorController.new(Installation.new_default())
+	var rig: Dictionary = _single_style_switch(ctl, "switch_7", "A1", "A2")
+	_assert_miswired(ctl, rig, "%s je zapojený špatně — křížový vypínač propojuje A1/A2 s B1/B2 — zkontroluj zapojení." \
+		% _name(ctl, rig["sw"]))
+
+
+func test_diagnose_light_shines_with_l_n_swapped() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var ids: Dictionary = setup[1]
+	var light: String = ids["light"]
+	var c_lt: String = _cable_between(ctl, ids["box"], light)
+	var b: AcceptanceBuilder = AcceptanceBuilder.new(ctl)
+	b.main_switch(false)
+	ctl.open_detail(light)
+	var dc: DetailController = DetailController.new(ctl, light)
+	dc.click_connected_end(c_lt + ".L/b")
+	dc.click_connected_end(c_lt + ".N/b")
+	ctl.close_detail()
+	assert_true(b.wire(light, c_lt + ".L/b", light + "/N") and b.wire(light, c_lt + ".N/b", light + "/L"), "L and N swapped")
+	b.main_switch(true)
+	ctl.tick(0.1)
+	assert_true(bool(ctl.device_state(light)["lit"]), "the light shines")
+	var lines: Array[String] = Diagnostics.explain(ctl, light)
+	assert_eq(lines[0], "Svítí, ale L a N jsou na svorkách prohozené — fáze má být na L.", _joined(lines))
+
+
+func test_diagnose_socket_works_with_l_n_swapped() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var ids: Dictionary = setup[1]
+	var k3: String = ids["k3"]
+	var c3: String = _cable_between(ctl, ids["k2"], k3)
+	var b: AcceptanceBuilder = AcceptanceBuilder.new(ctl)
+	b.main_switch(false)
+	ctl.open_detail(k3)
+	var dc: DetailController = DetailController.new(ctl, k3)
+	dc.click_connected_end(c3 + ".L/b")
+	dc.click_connected_end(c3 + ".N/b")
+	ctl.close_detail()
+	assert_true(b.wire(k3, c3 + ".L/b", k3 + "/N") and b.wire(k3, c3 + ".N/b", k3 + "/L"), "L and N swapped")
+	b.main_switch(true)
+	ctl.set_appliance(k3, "kettle")
+	ctl.tick(0.1)
+	var lines: Array[String] = Diagnostics.explain(ctl, k3)
+	assert_eq(lines[0], "Zásuvka funguje, ale L a N jsou prohozené — fáze má být na L.", _joined(lines))

@@ -980,11 +980,15 @@ func _draw_tooltip(hov: Dictionary) -> void:
 	match str(hov.get("kind", "")):
 		"point":
 			var p: Dictionary = _points[hov["id"]]["p"]
-			text = "%s  ·  %s" % [_full_label(p), _earth_text(hov["id"])]
+			text = _full_label(p)
+			if dc.mode == DetailController.DetailMode.TESTER:
+				text = "%s  ·  %s" % [text, _earth_text(hov["id"])]
 		"end":
 			text = _end_tooltip(hov["id"])
 			if dc.mode != DetailController.DetailMode.WIRE:
-				text = "%s  ·  %s" % [text.get_slice("  ·  ", 0).get_slice(" → ", 0), _earth_text(hov["id"])]
+				text = text.get_slice("  ·  ", 0).get_slice(" → ", 0)
+			if dc.mode == DetailController.DetailMode.TESTER:
+				text = "%s  ·  %s" % [text, _earth_text(hov["id"])]
 		"lever":
 			text = tr("Klik = zapnout / vypnout")
 		"remove":
@@ -1001,11 +1005,12 @@ func _draw_tooltip(hov: Dictionary) -> void:
 	c.draw_string(font, pos + Vector2(10.0, 23.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
 
 
-## "U proti zemi: X V" — voltage of a point against the house floor, as the tester sees it.
+## "U proti zemi: X V" — voltage of a point against the house floor, as the tester sees it. A point
+## cut off from the supply shows 0 V (its solved voltage is only the solver's pull towards EARTH).
 func _earth_text(point_or_end: String) -> String:
 	var sol: Solution = ctl.sim.solution
 	var u: float = 0.0
-	if sol != null:
+	if sol != null and Instruments.supplied_nodes(ctl).has(ctl.sim.circuit.node_of(point_or_end)):
 		u = absf(sol.voltage(point_or_end) - sol.voltage(SimConstants.LOCAL_EARTH))
 	return tr("U proti zemi: %s") % Instruments.format_voltage(u)
 

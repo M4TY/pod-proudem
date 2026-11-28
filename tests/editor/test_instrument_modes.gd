@@ -218,6 +218,26 @@ func test_state_signature_follows_toggles_and_trips() -> void:
 	assert_true(ctl.state_signature() != sig, "protection trip")
 
 
+
+## The overload sentence quotes the breaker heat: the signature follows it in 10 % steps.
+func test_state_signature_follows_breaker_heat() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var ids: Dictionary = setup[1]
+	for k: String in ["k1", "k2", "k3"]:
+		ctl.set_appliance(ids[k], "kettle")
+	ctl.tick(0.1)
+	var b: Breaker = ctl.sim.circuit.get_element("b16_1") as Breaker
+	var sig: int = ctl.state_signature()
+	var bucket: int = floori(b.heat_ratio() * 10.0)
+	var steps: int = 0
+	while floori(b.heat_ratio() * 10.0) == bucket and steps < 600:
+		ctl.tick(0.1)
+		steps += 1
+	assert_true(b.closed, "still holding when the heat crosses a 10 % step")
+	assert_true(ctl.state_signature() != sig, "heat step changes the signature")
+
+
 func test_diagnosis_changes_with_breaker() -> void:
 	var setup: Array = _installed()
 	var ctl: EditorController = setup[0]

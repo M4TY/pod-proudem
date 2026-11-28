@@ -382,15 +382,16 @@ func cable_state(cable_id: String) -> int:
 
 
 ## Cheap fingerprint of everything a measurement or diagnosis depends on: the model revision plus
-## the discrete simulation states (switch positions, breaker/RCD contacts, appliances on/off,
-## damaged conductors). Changes on wiring edits, toggles and protection trips alike.
+## the discrete simulation states (switch positions, breaker/RCD contacts, breaker heat in 10 % steps,
+## appliances on/off, damaged conductors). Changes on wiring edits, toggles and protection trips alike.
 func state_signature() -> int:
 	var parts: PackedStringArray = PackedStringArray([str(inst.revision)])
 	for e: Element in sim.circuit.elements:
 		if e is SwitchElement:
 			parts.append("%s=%s" % [e.id, str((e as SwitchElement).state)])
 		elif e is Breaker:
-			parts.append("%s=%s" % [e.id, (e as Breaker).closed])
+			# heat in 10 % steps: the diagnosis quotes it in the overload sentence
+			parts.append("%s=%s/%d" % [e.id, (e as Breaker).closed, floori((e as Breaker).heat_ratio() * 10.0)])
 		elif e is Rcd:
 			parts.append("%s=%s" % [e.id, (e as Rcd).closed])
 		elif e is Load:

@@ -99,15 +99,52 @@ static func ohmmeter(ctl: EditorController, a: String, b: String) -> Dictionary:
 	return _res(true, r, format_resistance(r), note)
 
 
-## The ohmmeter's refusal when a probe sits on a live point ({} when both are dead). Cheap: only
-## reads the current solution, no circuit copy.
+## The ohmmeter's refusal when a probe sits on a live point ({} when both are dead). Cheap: reads
+## the current solution and walks the conducting elements, no circuit copy.
 static func ohm_refusal(ctl: EditorController, a: String, b: String) -> Dictionary:
 	var sol: Solution = _solution(ctl)
 	var earth: float = sol.voltage(SimConstants.LOCAL_EARTH)
+	var supplied: Dictionary = supplied_nodes(ctl)
 	for p: String in [a, b]:
-		if absf(sol.voltage(p) - earth) > SimConstants.DEAD_VOLTAGE:
+		if supplied.has(ctl.sim.circuit.node_of(p)) and absf(sol.voltage(p) - earth) > SimConstants.TESTER_THRESHOLD:
 			return _res(false, 0.0, _tr("Pod napětím!"), _tr("Ohmmetrem měř jen bez napětí — vypni jistič."))
 	return {}
+
+
+## Circuit nodes reachable from a mains source L through conducting elements (closed contacts,
+## conductors, switched-on loads), not over the earth paths: node -> true. A node outside this set
+## is cut off from the supply; its solved voltage is only the solver's tiny pull towards EARTH.
+static func supplied_nodes(ctl: EditorController) -> Dictionary:
+	var c: Circuit = ctl.sim.circuit
+	var adj: Dictionary = {}
+	var start: Array[String] = []
+	for e: Element in c.elements:
+		if e is GridSource:
+			start.append(c.node_of(e.id + ".L"))
+			continue
+		for br: Branch in e.branches():
+			var na: String = c.node_of(br.a)
+			var nb: String = c.node_of(br.b)
+			if na == SimConstants.EARTH or nb == SimConstants.EARTH \
+					or na == c.node_of(SimConstants.LOCAL_EARTH) or nb == c.node_of(SimConstants.LOCAL_EARTH):
+				continue
+			if not adj.has(na):
+				adj[na] = []
+			if not adj.has(nb):
+				adj[nb] = []
+			(adj[na] as Array).append(nb)
+			(adj[nb] as Array).append(na)
+	var seen: Dictionary = {}
+	var queue: Array[String] = start.duplicate()
+	for n: String in start:
+		seen[n] = true
+	while not queue.is_empty():
+		var n: String = queue.pop_back()
+		for m: String in adj.get(n, []):
+			if not seen.has(m):
+				seen[m] = true
+				queue.append(m)
+	return seen
 
 
 ## Clamp around a single core.
@@ -119,7 +156,8 @@ static func clamp_core(ctl: EditorController, wire_id: String) -> Dictionary:
 	return _res(true, w.current, format_current(w.current), _tr("Proud jednou žílou."))
 
 
-## Clamp around the live cores (everything but PE) of a cable: L and N cancel, only leakage remains.
+## Clamp around the live cores (everything but PE) of a cable. Where L and N carry the same current
+## there and back they cancel and only leakage remains; otherwise the net current shows.
 ## `cores` lists every core as {name, current}, current signed in the a->b direction.
 static func clamp_cable(ctl: EditorController, cable_id: String) -> Dictionary:
 	var sol: Solution = _solution(ctl)
@@ -130,14 +168,21 @@ static func clamp_cable(ctl: EditorController, cable_id: String) -> Dictionary:
 		return none
 	var cores: Array[Dictionary] = []
 	var sum: float = 0.0
+	var l_n_carry: int = 0  # how many of the L and N cores carry current
 	for wid: String in c.wire_ids:
 		var name: String = wid.trim_prefix(cable_id + ".")
 		var cur: float = sol.current(wid + ":r")
 		cores.append({"name": name, "current": cur})
 		if name != PROTECTIVE_CORE:
 			sum += cur
-	var out: Dictionary = _res(true, absf(sum), format_current(sum), \
-		_tr("L a N se vyruší — kleště na celý kabel ukazují jen únik."))
+		if (name == "L" or name == "N") and absf(cur) >= SimConstants.CLAMP_NET_CURRENT:
+			l_n_carry += 1
+	var note: String = ""
+	if absf(sum) >= SimConstants.CLAMP_NET_CURRENT:
+		note = _tr("Proud se nevrací stejným kabelem — kleště ukazují proud v kabelu.")
+	elif l_n_carry == 2:
+		note = _tr("Proud tam i zpět teče stejným kabelem — kleště ukazují jen únik.")
+	var out: Dictionary = _res(true, absf(sum), format_current(sum), note)
 	out["cores"] = cores
 	return out
 

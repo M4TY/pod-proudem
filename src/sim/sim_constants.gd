@@ -33,6 +33,7 @@ const GROUND_R: float = 10.0  # ohm, LOCAL_EARTH to transformer earth
 const TESTER_THRESHOLD: float = 50.0  # V, voltage tester lights up
 const OHM_TEST_VOLTAGE: float = 1.0  # V, auxiliary source of the ohmmeter
 const OHM_OPEN: float = 1.0e6  # ohm, above this resistance reads as open
+const CLAMP_NET_CURRENT: float = 0.05  # A, whole-cable clamp: net current below this means the current returns in the same cable
 const DEAD_VOLTAGE: float = 1.0  # V, below this a point is dead for the ohmmeter
 const BREAKER_OVERLOAD_HEAT_RATIO: float = 0.5  # breaker heat_ratio above which diagnostics report it overloaded
 const DIAG_FULL_VOLTAGE: float = 200.0  # V, L-N voltage at or above which diagnostics call a load fully supplied
