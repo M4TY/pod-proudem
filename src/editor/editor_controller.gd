@@ -49,6 +49,12 @@ func open_detail(device_id: String) -> void:
 	detail_device = device_id if inst.devices.has(device_id) else ""
 
 
+## Leaves the detail screen; its wiring message does not carry over to the plan.
+func close_detail() -> void:
+	detail_device = ""
+	message = ""
+
+
 # ---- hit testing ----
 
 func device_at(p: Vector2) -> String:

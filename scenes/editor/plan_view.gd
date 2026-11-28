@@ -15,6 +15,8 @@ const LABEL_SIZE: int = 20
 const SUBLABEL_SIZE: int = 16
 const ROOM_LABEL_SIZE: int = 26
 const DOOR_MAX_GAP: float = 1.3  # m, collinear wall gap considered a door
+const HAND_CLICK_DELAY_MS: int = 250  # Ruka on a switch/socket waits this long for a double-click
+const DOUBLE_CLICK_SLOP: float = 8.0  # px, second press this close counts as the same spot
 
 const COL_BG := Color(0.74, 0.76, 0.79)
 const COL_ROOM := Color(0.96, 0.95, 0.92)
@@ -53,6 +55,9 @@ var _panning: bool = false
 var _doors: Array[Dictionary] = []
 var _info: Dictionary = {}  # device id -> {inward, wall_dir, label, sub}; static per revision
 var _info_revision: int = -1
+var _pending_click: Vector2 = Vector2.ZERO  # world point of a deferred Ruka click
+var _pending_at: int = -1  # msec of the deferred click, -1 = none
+var _last_press: Vector2 = Vector2(-1000, -1000)  # screen position of the last left press
 
 
 func setup(ctl_: EditorController) -> void:
@@ -147,15 +152,52 @@ func _gui_input(event: InputEvent) -> void:
 					ctl.cancel()
 			MOUSE_BUTTON_LEFT:
 				if mb.pressed and not space_held:
-					var w: Vector2 = to_world(mb.position)
-					if mb.double_click:
-						var dev: String = ctl.device_at(w)
-						if dev != "":
-							ctl.open_detail(dev)
-					else:
-						ctl.click(w)
+					_left_press(mb)
 		accept_event()
 	queue_redraw()
+
+
+## Double-click opens the detail without first running the single-click action:
+## Ruka on a switch/socket (which would toggle) waits HAND_CLICK_DELAY_MS for a second press,
+## everything else acts at once and the second press of a double-click is ignored.
+func _left_press(mb: InputEventMouseButton) -> void:
+	var w: Vector2 = to_world(mb.position)
+	var same_spot: bool = mb.position.distance_to(_last_press) <= DOUBLE_CLICK_SLOP
+	_last_press = mb.position
+	var hand: bool = ctl.tool == EditorTool.Tool.HAND
+	if _pending_at >= 0 and not same_spot:
+		# a press elsewhere: the deferred click was a single click after all
+		_pending_at = -1
+		ctl.click(_pending_click)
+	if hand and same_spot and (_pending_at >= 0 or mb.double_click):
+		_pending_at = -1
+		var dev: String = ctl.device_at(w)
+		if dev != "":
+			ctl.open_detail(dev)
+		return
+	if mb.double_click and same_spot:
+		return
+	if hand and _toggles_on_click(w):
+		_pending_click = w
+		_pending_at = Time.get_ticks_msec()
+	else:
+		ctl.click(w)
+
+
+## True when a Ruka click at `w` would switch something (switch or socket with an appliance).
+func _toggles_on_click(w: Vector2) -> bool:
+	var dev: String = ctl.device_at(w)
+	if dev == "":
+		return false
+	var d: PlacedDevice = ctl.inst.devices[dev]
+	return d.type_id.begins_with("switch") or (d.type_id == "socket" and not d.appliance.is_empty())
+
+
+func _process(_delta: float) -> void:
+	if _pending_at >= 0 and Time.get_ticks_msec() - _pending_at >= HAND_CLICK_DELAY_MS:
+		_pending_at = -1
+		ctl.click(_pending_click)
+		queue_redraw()
 
 
 ## Forget held keys/buttons when the window loses focus (the release would never arrive).

@@ -320,3 +320,12 @@ func test_delete_selected_cable_and_panel_refused() -> void:
 	ctl.selected = ""
 	ctl.delete_selected()
 	assert_eq(ctl.inst.devices.size(), 2)
+
+
+func test_close_detail_clears_device_and_message() -> void:
+	ctl = _new()
+	ctl.open_detail("panel")
+	ctl.message = "Svorka je plná"
+	ctl.close_detail()
+	assert_eq(ctl.detail_device, "")
+	assert_eq(ctl.message, "", "detail message does not leak into the plan")

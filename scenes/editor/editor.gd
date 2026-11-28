@@ -6,6 +6,7 @@ const PlanView := preload("res://scenes/editor/plan_view.gd")
 const Toolbar := preload("res://scenes/editor/toolbar.gd")
 const Inspector := preload("res://scenes/editor/inspector.gd")
 const BottomBar := preload("res://scenes/editor/bottom_bar.gd")
+const DetailView := preload("res://scenes/editor/detail_view.gd")
 const UI_FONT_SIZE: int = 22
 const GAP: int = 8
 const DEMO_TICKS: int = 5
@@ -16,6 +17,8 @@ var plan: PlanView
 var toolbar: Toolbar
 var inspector: Inspector
 var bottom: BottomBar
+var detail: DetailView
+var middle: HBoxContainer
 
 
 func _ready() -> void:
@@ -25,8 +28,13 @@ func _ready() -> void:
 	var shot: int = args.find("--shot")
 	if shot >= 0 and shot + 1 < args.size():
 		var shot_name: String = args[shot + 1]
+		detail.hover_enabled = false
 		if shot_name == "editor_demo":
 			_build_demo()
+		elif shot_name == "detail_box":
+			_build_detail_box()
+		elif shot_name == "detail_panel":
+			_build_detail_panel()
 		_take_screenshot_and_quit(shot_name)
 
 
@@ -46,7 +54,7 @@ func _build_ui() -> void:
 	root.add_theme_constant_override("separation", GAP)
 	add_child(root)
 
-	var middle: HBoxContainer = HBoxContainer.new()
+	middle = HBoxContainer.new()
 	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	middle.add_theme_constant_override("separation", GAP)
 	root.add_child(middle)
@@ -65,6 +73,12 @@ func _build_ui() -> void:
 	inspector.setup(ctl)
 	middle.add_child(inspector)
 
+	# detail screen replaces tools, plan and inspector; the time/event bar stays visible
+	detail = DetailView.new()
+	detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	detail.setup(ctl)
+	root.add_child(detail)
+
 	bottom = BottomBar.new()
 	bottom.setup(ctl)
 	root.add_child(bottom)
@@ -77,6 +91,8 @@ func _process(delta: float) -> void:
 
 
 func _refresh() -> void:
+	detail.refresh()
+	middle.visible = not detail.visible
 	toolbar.refresh()
 	inspector.refresh()
 	bottom.refresh()
@@ -100,6 +116,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if not k.pressed:
+		return
+	if detail.visible:
+		# in the detail only Esc applies; plan shortcuts (Del, tool keys) must not act behind it
+		if k.keycode == KEY_ESCAPE:
+			detail.escape()
+			get_viewport().set_input_as_handled()
+			_refresh()
 		return
 	match k.keycode:
 		KEY_ESCAPE:
@@ -191,6 +214,72 @@ func _demo_wire(cable_id: String, from_points: Dictionary, to_points: Dictionary
 		var err: String = ctl.inst.connect_wire(cable_id + "." + core + "/b", to_points[core])
 		if err != "":
 			push_error("demo wire %s.%s/b: %s" % [cable_id, core, err])
+
+
+## Junction box with two cables (feed live from B10), WAGO 3 joining both L cores, a spare
+## WAGO 5 and the feed's N end selected.
+func _build_detail_box() -> void:
+	var inst: Installation = ctl.inst
+	inst.insert_typical_panel()
+	var jb: String = _demo_place("junction_box", Vector2(5.5, 1.0))
+	var z: String = _demo_place("socket", Vector2(4.8, 0.0))
+	var feed: String = _demo_cable("cyky_3x1_5", Vector2(5.5, 4.0), [], Vector2(5.5, 1.0))
+	var out: String = _demo_cable("cyky_3x1_5", Vector2(5.5, 1.0), [], Vector2(4.8, 0.0))
+	_demo_wire(feed, {"L": "panel/b10_1/out", "N": "panel/bar.N", "PE": "panel/bar.PE"}, {})
+	_demo_wire(out, {}, _pts(z, {"L": "", "N": "", "PE": ""}))
+	ctl.set_tool(EditorTool.Tool.HAND)
+	ctl.open_detail(jb)
+	detail.refresh()
+	var dc: DetailController = detail.dc
+	dc.add_wago("wago_3")
+	dc.add_wago("wago_5")
+	var w3: String = jb + "/" + str((inst.devices[jb] as PlacedDevice).wagos[0]["id"])
+	_demo_click(dc, feed + ".L/b", w3)
+	_demo_click(dc, out + ".L/a", w3)
+	dc.click_end(feed + ".N/b")
+	_demo_ticks()
+
+
+## Panel with the typical set, an outgoing socket cable wired to B16 / bars (kettle on),
+## B10 switched off, and a loose brown jumper refused by a full terminal (message shown).
+func _build_detail_panel() -> void:
+	var inst: Installation = ctl.inst
+	var z: String = _demo_place("socket", Vector2(4.8, 0.0))
+	var c: String = _demo_cable("cyky_3x2_5", Vector2(5.5, 4.0), [], Vector2(4.8, 0.0))
+	_demo_wire(c, {}, _pts(z, {"L": "", "N": "", "PE": ""}))
+	ctl.set_tool(EditorTool.Tool.HAND)
+	ctl.open_detail(Installation.PANEL_ID)
+	detail.refresh()
+	var dc: DetailController = detail.dc
+	dc.insert_typical()
+	_demo_click(dc, c + ".L/a", "panel/b16_1/out")
+	_demo_click(dc, c + ".N/a", "panel/bar.N")
+	_demo_click(dc, c + ".PE/a", "panel/bar.PE")
+	ctl.set_appliance(z, "kettle")
+	dc.add_jumper(Catalog.COLOR_L)
+	var loose: String = ""
+	for wid: String in inst.wires:
+		if (inst.wires[wid] as Wire).cable_id.is_empty() and not inst.connections.has(wid + "/a"):
+			loose = wid
+	dc.click_end(loose + "/a")
+	dc.click_point("panel/fi1/L_out")  # already holds two jumpers -> refused with a message
+	_demo_ticks()
+	ctl.toggle_din("b10_1")
+	ctl.tick(DEMO_TICK_DT)
+	_refresh()
+
+
+func _demo_click(dc: DetailController, end: String, point: String) -> void:
+	dc.click_end(end)
+	dc.click_point(point)
+	if ctl.message != "":
+		push_error("demo detail %s -> %s: %s" % [end, point, ctl.message])
+
+
+func _demo_ticks() -> void:
+	for i: int in DEMO_TICKS:
+		ctl.tick(DEMO_TICK_DT)
+	_refresh()
 
 
 func _take_screenshot_and_quit(shot_name: String) -> void:

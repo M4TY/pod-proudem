@@ -1,0 +1,871 @@
+extends PanelContainer
+## Detail screen of a junction box, device or the panel: wire ends at the bottom, points
+## (terminals, WAGOs, bars, supply) above, the DIN rail in the panel. Draws DetailController.layout()
+## and forwards clicks to it; live state and DIN levers come from the EditorController every frame.
+
+const TITLE_SIZE: int = 28
+const BUTTON_HEIGHT: int = 48
+const MENU_WIDTH: int = 270
+const END_BAND: float = 64.0  # px under the wire stubs for their labels
+const END_STEP: float = 64.0  # px between wire ends of one cable
+const END_GROUP_GAP: float = 56.0  # px between cables
+const END_WIDTH: float = 10.0
+const LINK_WIDTH: float = 7.0
+const RAISE: float = 16.0  # px a selected end is lifted
+const PE_STRIPE: float = 12.0  # px
+const POINT_H: float = 64.0
+const POINT_MIN_W: float = 120.0
+const TERM_H: float = 52.0
+const TERM_MIN_W: float = 64.0
+const TERM_MAX_STEP: float = 92.0
+const BAR_H: float = 28.0
+const BAR_LABEL_W: float = 110.0
+const BAR_SCREWS: int = 12
+const MODULE_MAX_W: float = 150.0
+const WAGO_STEP: float = 58.0
+const CAP_R: float = 9.0
+const LABEL_SIZE: int = 20
+const SMALL_SIZE: int = 15
+const END_LABEL_SIZE: int = 18
+const GROUP_LABEL_SIZE: int = 16
+
+const COL_FRAME := Color(0.09, 0.1, 0.12)
+const COL_CANVAS := Color(0.84, 0.85, 0.86)
+const COL_INK := Color(0.12, 0.12, 0.14)
+const COL_MUTED_INK := Color(0.35, 0.36, 0.4)
+const COL_MUTED := Color(0.68, 0.7, 0.74)
+const COL_OUTLINE := Color(0.0, 0.0, 0.0, 0.6)
+const COL_TERMINAL := Color(1.0, 1.0, 1.0)
+const COL_WAGO := Color(1.0, 0.92, 0.8)
+const COL_SUPPLY := Color(0.93, 0.93, 0.95)
+const COL_FULL := Color(0.66, 0.67, 0.69)
+const COL_BORDER := Color(0.3, 0.31, 0.34)
+const COL_LIVE := Color(0.88, 0.1, 0.08)
+const COL_SELECT := Color(0.15, 0.75, 1.0)
+const COL_HOVER := Color(0.1, 0.45, 1.0)
+const COL_FREE := Color(0.1, 0.45, 1.0, 0.35)
+const COL_PE_STRIPE := Color(0.1, 0.55, 0.2)
+const COL_COPPER := Color(0.85, 0.55, 0.3)
+const COL_RAIL := Color(0.66, 0.68, 0.71)
+const COL_RAIL_DARK := Color(0.45, 0.47, 0.5)
+const COL_MODULE := Color(0.98, 0.98, 0.97)
+const COL_ON := Color(0.12, 0.62, 0.25)
+const COL_OFF := Color(0.85, 0.15, 0.12)
+const COL_SCREW := Color(0.78, 0.78, 0.8)
+const COL_JACKET := Color(0.4, 0.41, 0.44)
+const COL_MESSAGE := Color(1.0, 0.66, 0.25)
+const COL_MESSAGE_BG := Color(0.24, 0.14, 0.04)
+
+var ctl: EditorController
+var dc: DetailController
+var hover_enabled: bool = true  # off for --shot so the real mouse position does not leak in
+
+var _device: String = ""
+var _title: Label
+var _hint: Label
+var _menu: VBoxContainer
+var _canvas: Control
+var _message: Label
+var _message_box: PanelContainer
+var _mouse: Vector2 = Vector2(-1000, -1000)
+
+var _layout: Dictionary = {}
+var _layout_key: String = ""
+var _din_terms: Dictionary = {}  # din id -> {"ins": Array[String], "outs": Array[String]} (terminal names)
+
+# geometry of the last draw, used for hit testing
+var _points: Dictionary = {}  # point id -> {"rect": Rect2, "edge": String, "p": Dictionary}
+var _ends: Array[Dictionary] = []  # shown bottom ends: {"id", "x", "tip", "hit": Rect2, "e": Dictionary}
+var _caps: Array[Dictionary] = []  # ends of jumpers wired on both sides: {"id", "pos"}
+var _levers: Dictionary = {}  # din id -> Rect2
+var _removers: Dictionary = {}  # din id -> Vector2 (centre of the × button)
+var _modules: Dictionary = {}  # din id -> Rect2
+var _bar_used: Dictionary = {}  # "<bar point>:<screw>" -> true, screws taken in this draw
+
+
+func setup(ctl_: EditorController) -> void:
+	ctl = ctl_
+	visible = false
+	var frame: StyleBoxFlat = StyleBoxFlat.new()
+	frame.bg_color = COL_FRAME
+	frame.set_content_margin_all(10)
+	frame.set_corner_radius_all(6)
+	add_theme_stylebox_override("panel", frame)
+
+	var col: VBoxContainer = VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	add_child(col)
+
+	var header: HBoxContainer = HBoxContainer.new()
+	header.add_theme_constant_override("separation", 16)
+	col.add_child(header)
+	var back: Button = Button.new()
+	back.text = tr("← Zpět (Esc)")
+	back.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)
+	back.focus_mode = Control.FOCUS_NONE
+	back.pressed.connect(func() -> void: ctl.close_detail())
+	header.add_child(back)
+	_title = Label.new()
+	_title.add_theme_font_size_override("font_size", TITLE_SIZE)
+	header.add_child(_title)
+	_hint = Label.new()
+	_hint.text = tr("Klikni na konec vodiče dole, pak na svorku = zapojit. Klik na zapojený konec = odpojit.")
+	_hint.add_theme_font_size_override("font_size", 18)
+	_hint.add_theme_color_override("font_color", COL_MUTED)
+	_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	header.add_child(_hint)
+
+	var body: HBoxContainer = HBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 10)
+	col.add_child(body)
+	_canvas = Control.new()
+	_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_canvas.clip_contents = true
+	_canvas.mouse_filter = Control.MOUSE_FILTER_STOP
+	_canvas.draw.connect(_draw_canvas)
+	_canvas.gui_input.connect(_on_canvas_input)
+	_canvas.mouse_exited.connect(func() -> void: _mouse = Vector2(-1000, -1000))
+	body.add_child(_canvas)
+	_menu = VBoxContainer.new()
+	_menu.custom_minimum_size = Vector2(MENU_WIDTH, 0)
+	_menu.add_theme_constant_override("separation", 6)
+	body.add_child(_menu)
+
+	_message_box = PanelContainer.new()
+	var mb: StyleBoxFlat = StyleBoxFlat.new()
+	mb.bg_color = COL_MESSAGE_BG
+	mb.border_color = COL_MESSAGE
+	mb.set_border_width_all(2)
+	mb.set_corner_radius_all(4)
+	mb.content_margin_left = 14
+	mb.content_margin_right = 14
+	mb.content_margin_top = 4
+	mb.content_margin_bottom = 4
+	_message_box.add_theme_stylebox_override("panel", mb)
+	col.add_child(_message_box)
+	_message = Label.new()
+	_message.add_theme_font_size_override("font_size", 24)
+	_message.add_theme_color_override("font_color", COL_MESSAGE)
+	_message.clip_text = true
+	_message.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_message_box.add_child(_message)
+
+
+## Called every frame by the editor.
+func refresh() -> void:
+	visible = ctl.detail_device != ""
+	if not visible:
+		_device = ""
+		dc = null
+		return
+	ensure_controller()
+	_message.text = ctl.message if not ctl.message.is_empty() else " "
+	_message_box.modulate.a = 0.0 if ctl.message.is_empty() else 1.0
+	_canvas.queue_redraw()
+
+
+## Fresh DetailController whenever the opened device changes.
+func ensure_controller() -> void:
+	if dc != null and _device == ctl.detail_device:
+		return
+	_device = ctl.detail_device
+	dc = DetailController.new(ctl, _device)
+	_layout_key = ""
+	var d: PlacedDevice = ctl.inst.devices[_device]
+	_title.text = tr("Rozvodnice") if _device == Installation.PANEL_ID else CircuitBuilder.display_name(ctl.inst, _device)
+	if _title.text == _device:
+		_title.text = str(Catalog.device(d.type_id).get("name", _device))
+	_build_menu(d)
+
+
+## Esc: first drops the selected wire end, then leaves the detail.
+func escape() -> void:
+	if dc != null and not dc.selected_end.is_empty():
+		dc.selected_end = ""
+	else:
+		ctl.close_detail()
+
+
+func _build_menu(d: PlacedDevice) -> void:
+	for ch: Node in _menu.get_children():
+		ch.queue_free()
+	if d.id == Installation.PANEL_ID:
+		_menu_label(tr("Přidat přístroj:"))
+		_menu_button(tr("Hlavní vypínač"), func() -> void: dc.add_din("main_switch"))
+		_menu_button(tr("Chránič"), func() -> void: dc.add_din("rcd"))
+		_menu_button(tr("Jistič B10"), func() -> void: dc.add_din("breaker_b10"))
+		_menu_button(tr("Jistič B16"), func() -> void: dc.add_din("breaker_b16"))
+		_menu_label(tr("Přidat propojku:"))
+		_menu_button(tr("Propojka hnědá"), func() -> void: dc.add_jumper(Catalog.COLOR_L))
+		_menu_button(tr("Propojka modrá"), func() -> void: dc.add_jumper(Catalog.COLOR_N))
+		_menu_button(tr("Propojka zelenožlutá"), func() -> void: dc.add_jumper(Catalog.COLOR_PE))
+		_menu.add_child(HSeparator.new())
+		_menu_button(tr("Vložit typickou sestavu"), func() -> void: dc.insert_typical())
+		_menu_help(tr("Páčka na přístroji = zapnout / vypnout. × = odebrat přístroj."))
+	elif d.type_id == "junction_box":
+		_menu_label(tr("Přidat svorku:"))
+		_menu_button(tr("Přidat WAGO 3"), func() -> void: dc.add_wago("wago_3"))
+		_menu_button(tr("Přidat WAGO 5"), func() -> void: dc.add_wago("wago_5"))
+	_menu_help(tr("Pravé tlačítko = zrušit výběr konce."))
+
+
+func _menu_label(text: String) -> void:
+	var l: Label = Label.new()
+	l.text = text
+	l.add_theme_color_override("font_color", COL_MUTED)
+	_menu.add_child(l)
+
+
+func _menu_button(text: String, fn: Callable) -> void:
+	var b: Button = Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 20)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.pressed.connect(fn)
+	_menu.add_child(b)
+
+
+func _menu_help(text: String) -> void:
+	var l: Label = Label.new()
+	l.text = text
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("font_size", 17)
+	l.add_theme_color_override("font_color", COL_MUTED)
+	_menu.add_child(l)
+
+
+# ---- layout cache ----
+
+func _ensure_layout() -> void:
+	var key: String = "%s:%d" % [_device, ctl.inst.revision]
+	if key == _layout_key:
+		return
+	_layout_key = key
+	_layout = dc.layout()
+	_din_terms.clear()
+	for dn: Dictionary in _layout["din"]:
+		var ins: Array[String] = []
+		var outs: Array[String] = []
+		for t: String in Catalog.din(dn["type"])["terminals"]:
+			if t.ends_with("in"):
+				ins.append(t)
+			else:
+				outs.append(t)
+		_din_terms[dn["id"]] = {"ins": ins, "outs": outs, "pos": dn["pos"]}
+
+
+# ---- geometry ----
+
+func _plan_area() -> Vector2:
+	return Vector2(_canvas.size.x, _canvas.size.y - END_BAND)
+
+
+func _is_panel() -> bool:
+	return _device == Installation.PANEL_ID
+
+
+## Vertical band of the DIN modules in the panel (px).
+func _module_band() -> Vector2:
+	var h: float = _plan_area().y
+	return Vector2(h * 0.25, h * 0.5)
+
+
+func _build_geometry() -> void:
+	var area: Vector2 = _plan_area()
+	_points.clear()
+	_modules.clear()
+	_levers.clear()
+	_removers.clear()
+	var font: Font = _canvas.get_theme_default_font()
+	var band: Vector2 = _module_band()
+	var cell: float = 0.65 * area.x / maxi((_layout["din"] as Array).size(), 1)
+	for dn: Dictionary in _layout["din"]:
+		var cx: float = (dn["pos"] as Vector2).x * area.x
+		var w: float = minf(MODULE_MAX_W, cell - 20.0)
+		var r: Rect2 = Rect2(cx - w / 2.0, band.x, w, band.y - band.x)
+		_modules[dn["id"]] = r
+		var lever: Rect2 = Rect2(r.get_center() - Vector2(15.0, 26.0), Vector2(30.0, 60.0))
+		_levers[dn["id"]] = lever
+		_removers[dn["id"]] = r.position + Vector2(w - 14.0, 14.0)
+	var wago_i: int = 0
+	var wago_rows: int = maxi(1, int(area.y * 0.6 / WAGO_STEP))
+	for p: Dictionary in _layout["points"]:
+		var id: String = p["id"]
+		var c: Vector2 = (p["pos"] as Vector2) * area
+		var kind: String = p["kind"]
+		var rect: Rect2
+		var edge: String = "bottom"
+		if kind == "bar":
+			rect = Rect2(area.x * 0.2, c.y - BAR_H / 2.0, area.x * 0.66, BAR_H)
+			edge = "bar"
+		elif _is_panel() and kind == "supply":
+			rect = _centered(c, Vector2(maxf(POINT_MIN_W, _text_w(font, p["label"], LABEL_SIZE) + 24.0), POINT_H - 8.0))
+			edge = "right"
+		elif _is_panel() and kind == "wago":
+			c = Vector2(area.x * 0.94 - 120.0 * floorf(float(wago_i) / wago_rows), area.y * 0.08 + WAGO_STEP * (wago_i % wago_rows))
+			wago_i += 1
+			rect = _centered(c, Vector2(104.0, TERM_H - 4.0))
+			edge = "left"
+		elif _is_panel() and id.split("/").size() == 3:
+			var parts: PackedStringArray = id.split("/")
+			var info: Dictionary = _din_terms[parts[1]]
+			var is_in: bool = (info["ins"] as Array).has(parts[2])
+			var names: Array = info["ins"] if is_in else info["outs"]
+			var j: int = names.find(parts[2])
+			var step: float = minf(TERM_MAX_STEP, cell / maxf(names.size(), 1.0))
+			var tx: float = (info["pos"] as Vector2).x * area.x + (j - (names.size() - 1) / 2.0) * step
+			var ty: float = band.x - 8.0 - TERM_H / 2.0 if is_in else band.y + 8.0 + TERM_H / 2.0
+			rect = _centered(Vector2(tx, ty), Vector2(maxf(TERM_MIN_W, step - 10.0), TERM_H))
+			edge = "top" if is_in else "bottom"
+		else:
+			rect = _centered(c, Vector2(maxf(POINT_MIN_W, _text_w(font, _short(p), LABEL_SIZE) + 28.0), POINT_H))
+		_points[id] = {"rect": rect, "edge": edge, "p": p}
+	_build_ends(area)
+
+
+func _build_ends(area: Vector2) -> void:
+	_ends.clear()
+	_caps.clear()
+	var all: Array = _layout["ends"]
+	var by_id: Dictionary = {}
+	for e: Dictionary in all:
+		by_id[e["id"]] = e
+	var shown: Array[Dictionary] = []
+	for e: Dictionary in all:
+		if _is_wired_jumper(e, by_id):
+			_caps.append({"id": e["id"], "e": e})
+		else:
+			shown.append(e)
+	var groups: int = 0
+	var last: String = "?"
+	for e: Dictionary in shown:
+		var g: String = _group(e)
+		if g != last:
+			groups += 1
+			last = g
+	var step: float = END_STEP
+	var total: float = shown.size() * step + maxi(groups - 1, 0) * END_GROUP_GAP
+	if total > area.x - 40.0:
+		step = maxf(24.0, (area.x - 40.0 - maxi(groups - 1, 0) * END_GROUP_GAP) / maxi(shown.size(), 1))
+		total = shown.size() * step + maxi(groups - 1, 0) * END_GROUP_GAP
+	var x: float = (area.x - total) / 2.0 + step / 2.0
+	last = "?"
+	for e: Dictionary in shown:
+		var g: String = _group(e)
+		if last != "?" and g != last:
+			x += END_GROUP_GAP
+		last = g
+		var tip: float = (e["pos"] as Vector2).y * area.y
+		if e["id"] == dc.selected_end:
+			tip -= RAISE
+		var hit: Rect2 = Rect2(x - step / 2.0 + 3.0, tip - 14.0, step - 6.0, _canvas.size.y - tip + 14.0)
+		_ends.append({"id": e["id"], "x": x, "tip": tip, "hit": hit, "e": e, "group": g})
+		x += step
+
+
+## A jumper with both ends wired is drawn as one link between its two points.
+func _is_wired_jumper(e: Dictionary, by_id: Dictionary) -> bool:
+	var wid: String = str(e["id"]).get_slice("/", 0)
+	var w: Wire = ctl.inst.wires.get(wid)
+	if w == null or not w.cable_id.is_empty():
+		return false
+	var a: Dictionary = by_id.get(wid + "/a", {})
+	var b: Dictionary = by_id.get(wid + "/b", {})
+	return not a.is_empty() and not b.is_empty() and str(a["connected_to"]) != "" and str(b["connected_to"]) != ""
+
+
+func _group(e: Dictionary) -> String:
+	var wid: String = str(e["id"]).get_slice("/", 0)
+	var w: Wire = ctl.inst.wires.get(wid)
+	return wid if w == null or w.cable_id.is_empty() else w.cable_id
+
+
+func _centered(c: Vector2, s: Vector2) -> Rect2:
+	return Rect2(c - s / 2.0, s)
+
+
+func _text_w(font: Font, text: String, fs: int) -> float:
+	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+
+
+## Label shown inside a point box (full label goes to the hover tooltip).
+func _short(p: Dictionary) -> String:
+	var id: String = p["id"]
+	var parts: PackedStringArray = id.split("/")
+	if parts.size() == 3:
+		return parts[2].get_slice("_", 0) if parts[2].contains("_") else "L"
+	return p["label"]
+
+
+func _full_label(p: Dictionary) -> String:
+	var id: String = p["id"]
+	var parts: PackedStringArray = id.split("/")
+	if parts.size() == 3:
+		var t: String = parts[2]
+		var side: String = tr("vstup") if t.ends_with("in") else tr("výstup")
+		var conductor: String = t.get_slice("_", 0) if t.contains("_") else "L"
+		return "%s – %s %s" % [str(p["label"]).trim_suffix(" " + t), conductor, side]
+	return p["label"]
+
+
+## Where the n-th of `count` wires enters a point, and the direction it leaves in.
+func _anchor(point_id: String, k: int, count: int, toward: Vector2) -> Array:
+	var info: Dictionary = _points[point_id]
+	var r: Rect2 = info["rect"]
+	var f: float = (k + 1.0) / (count + 1.0)
+	match info["edge"]:
+		"top":
+			return [Vector2(r.position.x + r.size.x * f, r.position.y), Vector2.UP]
+		"right":
+			return [Vector2(r.end.x, r.position.y + r.size.y * f), Vector2.RIGHT]
+		"left":
+			return [Vector2(r.position.x, r.position.y + r.size.y * f), Vector2.LEFT]
+		"bar":
+			var sx: float = _bar_screw(point_id, r, toward.x)
+			if toward.y < r.get_center().y:
+				return [Vector2(sx, r.position.y), Vector2.UP]
+			return [Vector2(sx, r.end.y), Vector2.DOWN]
+	return [Vector2(r.position.x + r.size.x * f, r.end.y), Vector2.DOWN]
+
+
+## The free screw of a bar nearest to x (each wire gets its own screw while screws last).
+func _bar_screw(point_id: String, r: Rect2, x: float) -> float:
+	var usable: float = r.size.x - BAR_LABEL_W
+	var best: int = -1
+	for i: int in BAR_SCREWS:
+		if _bar_used.has("%s:%d" % [point_id, i]):
+			continue
+		if best < 0 or absf(_screw_x(r, i) - x) < absf(_screw_x(r, best) - x):
+			best = i
+	if best < 0:
+		best = clampi(int((x - r.position.x - BAR_LABEL_W) / usable * BAR_SCREWS), 0, BAR_SCREWS - 1)
+	_bar_used["%s:%d" % [point_id, best]] = true
+	return _screw_x(r, best)
+
+
+func _screw_x(r: Rect2, i: int) -> float:
+	return r.position.x + BAR_LABEL_W + (r.size.x - BAR_LABEL_W) * (i + 0.5) / BAR_SCREWS
+
+
+# ---- input ----
+
+func _on_canvas_input(event: InputEvent) -> void:
+	if dc == null:
+		return
+	if event is InputEventMouseMotion:
+		_mouse = (event as InputEventMouseMotion).position
+		_canvas.queue_redraw()
+		return
+	if not event is InputEventMouseButton:
+		return
+	var mb: InputEventMouseButton = event
+	if not mb.pressed:
+		return
+	if mb.button_index == MOUSE_BUTTON_RIGHT:
+		dc.selected_end = ""
+	elif mb.button_index == MOUSE_BUTTON_LEFT:
+		_click(mb.position)
+	else:
+		return
+	_canvas.accept_event()
+	_canvas.queue_redraw()
+
+
+func _click(pos: Vector2) -> void:
+	var hit: Dictionary = _hit(pos)
+	match str(hit.get("kind", "")):
+		"remove":
+			dc.remove_din(hit["id"])
+		"lever":
+			ctl.toggle_din(hit["id"])
+		"end":
+			dc.click_end(hit["id"])
+		"point":
+			if dc.selected_end.is_empty():
+				ctl.message = tr("Nejdřív klikni na konec vodiče dole.")
+			else:
+				dc.click_point(hit["id"])
+		_:
+			dc.selected_end = ""
+
+
+func _hit(pos: Vector2) -> Dictionary:
+	for id: String in _removers:
+		if (_removers[id] as Vector2).distance_to(pos) <= 14.0:
+			return {"kind": "remove", "id": id}
+	for id: String in _levers:
+		if (_levers[id] as Rect2).grow(10.0).has_point(pos):
+			return {"kind": "lever", "id": id}
+	for cap: Dictionary in _caps:
+		if cap.has("pos") and (cap["pos"] as Vector2).distance_to(pos) <= CAP_R + 4.0:
+			return {"kind": "end", "id": cap["id"]}
+	for e: Dictionary in _ends:
+		if (e["hit"] as Rect2).has_point(pos):
+			return {"kind": "end", "id": e["id"]}
+	for id: String in _points:
+		if (_points[id]["rect"] as Rect2).has_point(pos):
+			return {"kind": "point", "id": id}
+	return {}
+
+
+# ---- drawing ----
+
+func _draw_canvas() -> void:
+	if dc == null or not ctl.inst.devices.has(_device):
+		return
+	_ensure_layout()
+	_build_geometry()
+	var c: Control = _canvas
+	c.draw_style_box(_box_style(COL_CANVAS, COL_BORDER, 0, 6), Rect2(Vector2.ZERO, c.size))
+	if _is_panel():
+		_draw_rail()
+	_draw_links()  # also places the jumper caps, so hover is resolved after it
+	var hov: Dictionary = _hit(_mouse) if hover_enabled else {}
+	if _is_panel():
+		_draw_modules(hov)
+	_draw_points(hov)
+	_draw_ends(hov)
+	_draw_caps(hov)
+	_draw_tooltip(hov)
+
+
+func _box_style(fill: Color, border: Color, bw: int, radius: int) -> StyleBoxFlat:
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = fill
+	sb.border_color = border
+	sb.set_border_width_all(bw)
+	sb.set_corner_radius_all(radius)
+	sb.anti_aliasing = true
+	return sb
+
+
+func _draw_rail() -> void:
+	var c: Control = _canvas
+	var area: Vector2 = _plan_area()
+	var band: Vector2 = _module_band()
+	var y: float = (band.x + band.y) / 2.0
+	var rail: Rect2 = Rect2(area.x * 0.12, y - 20.0, area.x * 0.7, 40.0)
+	c.draw_rect(rail, COL_RAIL)
+	c.draw_rect(Rect2(rail.position.x, y - 20.0, rail.size.x, 5.0), COL_RAIL_DARK)
+	c.draw_rect(Rect2(rail.position.x, y + 15.0, rail.size.x, 5.0), COL_RAIL_DARK)
+	var sx: float = rail.position.x + 20.0
+	while sx < rail.end.x - 20.0:
+		c.draw_rect(Rect2(sx, y - 5.0, 22.0, 10.0), COL_RAIL_DARK)
+		sx += 60.0
+	if (_layout["din"] as Array).is_empty():
+		var font: Font = c.get_theme_default_font()
+		var t: String = tr("Prázdná DIN lišta — přístroje přidáš vpravo.")
+		c.draw_string(font, Vector2(rail.get_center().x - _text_w(font, t, LABEL_SIZE) / 2.0, rail.position.y - 16.0), t,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, COL_MUTED_INK)
+
+
+func _draw_modules(hov: Dictionary) -> void:
+	var c: Control = _canvas
+	var font: Font = c.get_theme_default_font()
+	for dn: Dictionary in _layout["din"]:
+		var id: String = dn["id"]
+		var r: Rect2 = _modules[id]
+		c.draw_style_box(_box_style(COL_MODULE, COL_BORDER, 2, 6), r)
+		# label, split into two lines when too wide
+		var words: PackedStringArray = str(dn["label"]).split(" ")
+		var lines: Array[String] = [str(dn["label"])]
+		if words.size() > 1 and _text_w(font, lines[0], 17) > r.size.x - 56.0:
+			lines = [words[0], " ".join(words.slice(1))]
+		var ly: float = r.position.y + 22.0
+		for line: String in lines:
+			c.draw_string(font, Vector2(r.get_center().x - _text_w(font, line, 17) / 2.0, ly), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, COL_INK)
+			ly += 19.0
+		# lever: up = ZAP, down = VYP
+		var closed: bool = bool(ctl.device_state(id).get("closed", false))
+		var lever: Rect2 = _levers[id]
+		var slot: Rect2 = Rect2(lever.position + Vector2(6.0, 0.0), Vector2(lever.size.x - 12.0, lever.size.y))
+		c.draw_style_box(_box_style(Color(0.2, 0.2, 0.22), Color(0, 0, 0, 0), 0, 4), slot)
+		var hh: float = 24.0
+		var handle: Rect2 = Rect2(lever.position.x - 4.0, lever.position.y if closed else lever.end.y - hh, lever.size.x + 8.0, hh)
+		if str(hov.get("kind", "")) == "lever" and hov["id"] == id:
+			c.draw_style_box(_box_style(Color(0, 0, 0, 0), COL_HOVER, 3, 6), handle.grow(4.0))
+		c.draw_style_box(_box_style(COL_ON if closed else COL_OFF, Color(0, 0, 0, 0.5), 2, 4), handle)
+		var st: String = tr("ZAP") if closed else tr("VYP")
+		c.draw_string(font, Vector2(r.get_center().x - _text_w(font, st, 18) / 2.0, lever.end.y + 22.0), st,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 18, COL_ON if closed else COL_OFF)
+		# remove button
+		var rc: Vector2 = _removers[id]
+		var hot: bool = str(hov.get("kind", "")) == "remove" and hov["id"] == id
+		c.draw_circle(rc, 11.0, COL_OFF if hot else Color(0.82, 0.82, 0.84))
+		var k: float = 4.5
+		var xc: Color = Color.WHITE if hot else COL_MUTED_INK
+		c.draw_line(rc + Vector2(-k, -k), rc + Vector2(k, k), xc, 2.0, true)
+		c.draw_line(rc + Vector2(-k, k), rc + Vector2(k, -k), xc, 2.0, true)
+
+
+func _point_ends() -> Dictionary:
+	## point id -> ordered wire ends wired into it (bottom ends first, then jumper links)
+	var out: Dictionary = {}
+	for e: Dictionary in _ends:
+		var to: String = e["e"]["connected_to"]
+		if to != "" and _points.has(to):
+			if not out.has(to):
+				out[to] = []
+			(out[to] as Array).append(e["id"])
+	for cap: Dictionary in _caps:
+		var to: String = cap["e"]["connected_to"]
+		if _points.has(to):
+			if not out.has(to):
+				out[to] = []
+			(out[to] as Array).append(cap["id"])
+	return out
+
+
+func _draw_links() -> void:
+	var per_point: Dictionary = _point_ends()
+	_bar_used.clear()
+	# bottom ends wired to a point
+	for e: Dictionary in _ends:
+		var to: String = e["e"]["connected_to"]
+		if to == "" or not _points.has(to):
+			continue
+		var tip: Vector2 = Vector2(e["x"], e["tip"])
+		var lst: Array = per_point[to]
+		var anc: Array = _anchor(to, lst.find(e["id"]), lst.size(), tip)
+		var pts: PackedVector2Array = _bezier(tip, Vector2.UP, anc[0], anc[1])
+		_conductor(pts, e["e"]["color"], LINK_WIDTH, e["id"] == dc.selected_end)
+	# jumpers wired on both ends: one link from point to point
+	var done: Dictionary = {}
+	for cap: Dictionary in _caps:
+		var wid: String = str(cap["id"]).get_slice("/", 0)
+		var to: String = cap["e"]["connected_to"]
+		var other_to: String = ""
+		for c2: Dictionary in _caps:
+			if c2["id"] != cap["id"] and str(c2["id"]).get_slice("/", 0) == wid:
+				other_to = c2["e"]["connected_to"]
+		var toward: Vector2 = (_points[other_to]["rect"] as Rect2).get_center() if _points.has(other_to) else Vector2.ZERO
+		var lst: Array = per_point[to]
+		var anc: Array = _anchor(to, lst.find(cap["id"]), lst.size(), toward)
+		cap["edge"] = anc[0]
+		cap["dir"] = anc[1]
+		cap["pos"] = anc[0] + (anc[1] as Vector2) * (CAP_R + 2.0)  # just outside the box, clear of its text
+		if done.has(wid):
+			var a: Dictionary = done[wid]
+			_conductor(_bezier(a["edge"], a["dir"], anc[0], anc[1]), cap["e"]["color"], LINK_WIDTH, false)
+		else:
+			done[wid] = cap
+
+
+func _bezier(a: Vector2, da: Vector2, b: Vector2, db: Vector2) -> PackedVector2Array:
+	var k: float = clampf(a.distance_to(b) * 0.45, 30.0, 170.0)
+	var c1: Vector2 = a + da * k
+	var c2: Vector2 = b + db * k
+	var pts: PackedVector2Array = PackedVector2Array()
+	var n: int = 24
+	for i: int in n + 1:
+		var t: float = float(i) / n
+		var u: float = 1.0 - t
+		pts.append(a * u * u * u + c1 * 3.0 * u * u * t + c2 * 3.0 * u * t * t + b * t * t * t)
+	return pts
+
+
+## Thick conductor in its colour with a dark outline; PE gets green stripes.
+func _conductor(pts: PackedVector2Array, col: Color, width: float, glow: bool) -> void:
+	var c: Control = _canvas
+	if glow:
+		c.draw_polyline(pts, COL_SELECT, width + 12.0, true)
+	c.draw_polyline(pts, COL_OUTLINE, width + 4.0, true)
+	c.draw_polyline(pts, col, width, true)
+	if col != Catalog.COLOR_PE:
+		return
+	var acc: float = 0.0
+	for i: int in range(1, pts.size()):
+		var a: Vector2 = pts[i - 1]
+		var b: Vector2 = pts[i]
+		var seg: float = a.distance_to(b)
+		var t: float = 0.0
+		while t < seg:
+			var stripe: int = int(acc / PE_STRIPE)
+			var step: float = maxf(minf((stripe + 1) * PE_STRIPE - acc, seg - t), 0.01)
+			if stripe % 2 == 1:
+				c.draw_line(a.lerp(b, t / seg), a.lerp(b, minf((t + step) / seg, 1.0)), COL_PE_STRIPE, width)
+			t += step
+			acc += step
+
+
+func _draw_points(hov: Dictionary) -> void:
+	var c: Control = _canvas
+	var font: Font = c.get_theme_default_font()
+	var selecting: bool = not dc.selected_end.is_empty()
+	for id: String in _points:
+		var info: Dictionary = _points[id]
+		var p: Dictionary = info["p"]
+		var r: Rect2 = info["rect"]
+		var cap: int = p["capacity"]
+		var used: int = p["used"]
+		var full: bool = cap >= 0 and used >= cap
+		var live: bool = dc.live(id)
+		var hovered: bool = str(hov.get("kind", "")) == "point" and hov["id"] == id
+		if selecting and not full:
+			c.draw_style_box(_box_style(COL_FREE, Color(0, 0, 0, 0), 0, 10), r.grow(6.0))
+		if hovered:
+			c.draw_style_box(_box_style(Color(0, 0, 0, 0), COL_HOVER, 3, 10), r.grow(5.0))
+		if p["kind"] == "bar":
+			_draw_bar(font, p, r, live)
+		else:
+			var fill: Color = COL_TERMINAL
+			if p["kind"] == "wago":
+				fill = COL_WAGO
+			elif p["kind"] == "supply":
+				fill = COL_SUPPLY
+			if selecting and full:
+				fill = COL_FULL
+			c.draw_style_box(_box_style(fill, COL_LIVE if live else COL_BORDER, 4 if live else 2, 8), r)
+			var ink: Color = COL_MUTED_INK if selecting and full else COL_INK
+			var label: String = _short(p)
+			var fs: int = LABEL_SIZE
+			while fs > 14 and _text_w(font, label, fs) > r.size.x - 8.0:
+				fs -= 1
+			c.draw_string(font, Vector2(r.get_center().x - _text_w(font, label, fs) / 2.0, r.position.y + r.size.y * 0.5 - 1.0),
+				label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
+			var count: String = "%d/%d" % [used, cap]
+			if r.size.x >= 110.0:
+				count = tr("obsazeno %d/%d") % [used, cap]
+			c.draw_string(font, Vector2(r.get_center().x - _text_w(font, count, SMALL_SIZE) / 2.0, r.end.y - 8.0),
+				count, HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL_SIZE, COL_LIVE if full else COL_MUTED_INK)
+		if live:
+			_bolt(r.position + Vector2(r.size.x, 0.0) + Vector2(-2.0, 2.0))
+
+
+func _draw_bar(font: Font, p: Dictionary, r: Rect2, live: bool) -> void:
+	var c: Control = _canvas
+	var is_pe: bool = str(p["id"]).ends_with("PE")
+	var col: Color = Catalog.COLOR_PE if is_pe else Catalog.COLOR_N
+	c.draw_style_box(_box_style(col, COL_LIVE if live else COL_OUTLINE, 4 if live else 2, 4), r)
+	if is_pe:
+		var x: float = r.position.x + 10.0
+		while x < r.end.x - 14.0:
+			c.draw_rect(Rect2(x, r.position.y + 3.0, 10.0, r.size.y - 6.0), COL_PE_STRIPE)
+			x += 26.0
+	var label_bg: Rect2 = Rect2(r.position + Vector2(4.0, 3.0), Vector2(BAR_LABEL_W - 12.0, r.size.y - 6.0))
+	c.draw_style_box(_box_style(Color(1, 1, 1, 0.9), Color(0, 0, 0, 0), 0, 3), label_bg)
+	c.draw_string(font, Vector2(label_bg.position.x + 6.0, r.get_center().y + 6.0), str(p["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, COL_INK)
+	var usable: float = r.size.x - BAR_LABEL_W
+	for i: int in BAR_SCREWS:
+		var s: Vector2 = Vector2(r.position.x + BAR_LABEL_W + usable * (i + 0.5) / BAR_SCREWS, r.get_center().y)
+		c.draw_circle(s, 7.0, COL_SCREW)
+		c.draw_circle(s, 7.0, COL_OUTLINE, false, 1.5, true)
+		c.draw_line(s + Vector2(-4.0, 0.0), s + Vector2(4.0, 0.0), COL_OUTLINE, 2.0)
+	var count: String = _wires_text(int(p["used"]))
+	c.draw_string(font, Vector2(r.end.x + 8.0, r.get_center().y + 6.0), count, HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL_SIZE, COL_MUTED_INK)
+
+
+## "3 vodiče" with Czech plural forms.
+func _wires_text(n: int) -> String:
+	if n == 1:
+		return tr("1 vodič")
+	if n >= 2 and n <= 4:
+		return tr("%d vodiče") % n
+	return tr("%d vodičů") % n
+
+
+## Small red badge with a lightning bolt marking a live point or a loose live end.
+func _bolt(center: Vector2) -> void:
+	var c: Control = _canvas
+	c.draw_circle(center, 12.0, COL_LIVE)
+	c.draw_circle(center, 12.0, Color.WHITE, false, 2.0, true)
+	var s: float = 8.0
+	var poly: PackedVector2Array = PackedVector2Array([
+		Vector2(0.15, -1.0), Vector2(-0.55, 0.15), Vector2(-0.05, 0.15),
+		Vector2(-0.2, 1.0), Vector2(0.55, -0.2), Vector2(0.05, -0.2),
+	])
+	for i: int in poly.size():
+		poly[i] = center + poly[i] * s
+	c.draw_colored_polygon(poly, Color(1.0, 0.92, 0.3))
+
+
+func _draw_ends(hov: Dictionary) -> void:
+	var c: Control = _canvas
+	var font: Font = c.get_theme_default_font()
+	var bottom: float = _plan_area().y
+	# cable jackets and group labels
+	var i: int = 0
+	while i < _ends.size():
+		var g: String = _ends[i]["group"]
+		var j: int = i
+		while j + 1 < _ends.size() and _ends[j + 1]["group"] == g:
+			j += 1
+		var x0: float = _ends[i]["x"] - 14.0
+		var x1: float = _ends[j]["x"] + 14.0
+		c.draw_style_box(_box_style(COL_JACKET, Color(0, 0, 0, 0), 0, 6), Rect2(x0, bottom - 6.0, x1 - x0, 14.0))
+		var gl: String = str(_ends[i]["e"]["label"]).get_slice(" · ", 0)
+		var gw: float = _text_w(font, gl, GROUP_LABEL_SIZE)
+		c.draw_string(font, Vector2((x0 + x1) / 2.0 - gw / 2.0, bottom + END_BAND - 10.0), gl, HORIZONTAL_ALIGNMENT_LEFT, -1, GROUP_LABEL_SIZE, COL_MUTED_INK)
+		i = j + 1
+	for e: Dictionary in _ends:
+		var x: float = e["x"]
+		var tip: float = e["tip"]
+		var sel: bool = e["id"] == dc.selected_end
+		var hovered: bool = str(hov.get("kind", "")) == "end" and hov["id"] == e["id"]
+		var wired: bool = str(e["e"]["connected_to"]) != ""
+		var pts: PackedVector2Array = PackedVector2Array([Vector2(x, bottom), Vector2(x, tip)])
+		if hovered and not sel:
+			c.draw_polyline(pts, COL_HOVER, END_WIDTH + 10.0, true)
+		_conductor(pts, e["e"]["color"], END_WIDTH, sel)
+		if not wired:
+			# bare copper tip of a loose conductor
+			c.draw_line(Vector2(x, tip), Vector2(x, tip - 9.0), COL_COPPER, 4.0, true)
+			if dc.live(e["id"]):
+				_bolt(Vector2(x, tip - 24.0))
+		var core: String = str(e["e"]["label"]).get_slice(" · ", 1)
+		var cw: float = _text_w(font, core, END_LABEL_SIZE)
+		c.draw_string(font, Vector2(x - cw / 2.0, bottom + 28.0), core, HORIZONTAL_ALIGNMENT_LEFT, -1, END_LABEL_SIZE,
+			COL_SELECT.darkened(0.3) if sel else COL_INK)
+
+
+func _draw_caps(hov: Dictionary) -> void:
+	for cap: Dictionary in _caps:
+		if not cap.has("pos"):
+			continue
+		var hovered: bool = str(hov.get("kind", "")) == "end" and hov["id"] == cap["id"]
+		if hovered:
+			_canvas.draw_circle(cap["pos"], CAP_R + 5.0, COL_HOVER)
+		_canvas.draw_circle(cap["pos"], CAP_R, cap["e"]["color"])
+		_canvas.draw_circle(cap["pos"], CAP_R, COL_OUTLINE, false, 2.0, true)
+
+
+func _draw_tooltip(hov: Dictionary) -> void:
+	var text: String = ""
+	match str(hov.get("kind", "")):
+		"point":
+			var p: Dictionary = _points[hov["id"]]["p"]
+			text = _full_label(p)
+			if dc.live(hov["id"]):
+				text += "  ·  " + tr("pod napětím")
+		"end":
+			text = _end_tooltip(hov["id"])
+		"lever":
+			text = tr("Klik = zapnout / vypnout")
+		"remove":
+			text = tr("Odebrat přístroj")
+	if text.is_empty():
+		return
+	var c: Control = _canvas
+	var font: Font = c.get_theme_default_font()
+	var w: float = _text_w(font, text, 18) + 20.0
+	var pos: Vector2 = _mouse + Vector2(18.0, -40.0)
+	pos.x = clampf(pos.x, 4.0, c.size.x - w - 4.0)
+	pos.y = clampf(pos.y, 4.0, c.size.y - 36.0)
+	c.draw_style_box(_box_style(Color(0.1, 0.1, 0.12, 0.95), Color(0, 0, 0, 0), 0, 4), Rect2(pos, Vector2(w, 32.0)))
+	c.draw_string(font, pos + Vector2(10.0, 23.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
+
+
+func _end_tooltip(end_id: String) -> String:
+	for e: Dictionary in _layout["ends"]:
+		if e["id"] == end_id:
+			var to: String = e["connected_to"]
+			if to.is_empty():
+				return str(e["label"]) + "  ·  " + tr("nezapojeno")
+			var where: String = _full_label(_points[to]["p"]) if _points.has(to) else to
+			return "%s → %s  ·  %s" % [e["label"], where, tr("klik = odpojit")]
+	return ""
