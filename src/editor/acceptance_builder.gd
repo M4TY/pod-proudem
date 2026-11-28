@@ -40,6 +40,7 @@ func wire(device_id: String, end_id: String, point_id: String) -> bool:
 	ctl.open_detail(device_id)
 	ctl.message = ""
 	var dc: DetailController = DetailController.new(ctl, device_id)
+	dc.safe_work = true  # the builder stands in for a de-energised installation: no shocks
 	var lay: Dictionary = dc.layout()
 	if not _has(lay["ends"], end_id) or not _has(lay["points"], point_id):
 		ctl.close_detail()

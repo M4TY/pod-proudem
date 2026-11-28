@@ -14,6 +14,7 @@ var cable_type: String = ""
 var selected: String = ""
 var events: Array[SimEvent] = []
 var message: String = ""
+var last_shock: SimEvent = null  # latest electric shock (null = none); the UI flashes when it is set
 var cable_draft: PackedVector2Array = PackedVector2Array()
 var cable_from: String = ""
 var detail_device: String = ""
@@ -274,7 +275,15 @@ func _sync() -> void:
 
 func tick(real_dt: float) -> void:
 	_sync()
-	var evs: Array[SimEvent] = sim.step(0.0 if paused else real_dt * speed)
+	record_events(sim.step(0.0 if paused else real_dt * speed))
+
+
+func clear_shock() -> void:
+	last_shock = null
+
+
+## Appends to the event log, keeping only the newest EVENT_LOG_SIZE.
+func record_events(evs: Array[SimEvent]) -> void:
 	events.append_array(evs)
 	var extra: int = events.size() - SimConstants.EVENT_LOG_SIZE
 	if extra > 0:
