@@ -148,7 +148,7 @@ static func from_dict(d: Variant) -> FloorPlan:
 			return null
 		var new_rect: Rect2 = Rect2(float(rc[0]), float(rc[1]), float(rc[2]), float(rc[3]))
 		for other: Dictionary in p.rooms:
-			if (other["rect"] as Rect2).intersects(new_rect, false):
+			if _overlaps(other["rect"], new_rect):
 				return null
 		p.rooms.append({"name": e["name"], "rect": new_rect})
 	for e: Variant in d["doors"]:
@@ -262,6 +262,12 @@ func assign_from(other: FloorPlan) -> void:
 	walls = other.walls
 
 
+## Rooms that only share an edge do not overlap; Rect2 is 32-bit, so shared edges can differ by
+## float noise and the test shrinks one rect by _EPS.
+static func _overlaps(a: Rect2, b: Rect2) -> bool:
+	return a.grow(-_EPS).intersects(b, false)
+
+
 func add_room(room_name: String, rect: Rect2) -> String:
 	var g: float = Catalog.GRID
 	var pos: Vector2 = (rect.position / g).round() * g
@@ -270,7 +276,7 @@ func add_room(room_name: String, rect: Rect2) -> String:
 	if rc.size.x < MIN_ROOM_SIZE - _EPS or rc.size.y < MIN_ROOM_SIZE - _EPS:
 		return tr("Místnost je moc malá (nejméně 1 × 1 m).")
 	for r: Dictionary in rooms:
-		if (r["rect"] as Rect2).intersects(rc, false):
+		if _overlaps(r["rect"], rc):
 			return tr("Místnosti se nesmí překrývat.")
 	var nm: String = room_name.strip_edges()
 	if nm.is_empty():

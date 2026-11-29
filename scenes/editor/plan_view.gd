@@ -86,6 +86,8 @@ var _meter: MeterDisplay
 var _reading_age: float = 0.0
 var _rename_edit: LineEdit
 var _rename_shown: int = -1
+var _fitted_bounds: Rect2 = Rect2()
+var _fit_epoch: int = 0
 
 
 func setup(ctl_: EditorController) -> void:
@@ -105,6 +107,7 @@ func setup(ctl_: EditorController) -> void:
 	_rename_edit.max_length = 40
 	_rename_edit.text_submitted.connect(_on_rename_submitted)
 	_rename_edit.gui_input.connect(_on_rename_gui_input)
+	_rename_edit.focus_exited.connect(_on_rename_focus_exited)
 	add_child(_rename_edit)
 
 
@@ -117,6 +120,7 @@ func _on_resized() -> void:
 ## Fits the whole floor plan into the view.
 func fit() -> void:
 	_user_moved = false
+	_fitted_bounds = _plan_bounds()
 	var b: Rect2 = _plan_bounds().grow(FIT_MARGIN)
 	# the top strip stays free for the banner and hint labels
 	var reserve: float = _top_labels_height()
@@ -212,7 +216,7 @@ func _left_press(mb: InputEventMouseButton) -> void:
 	var w: Vector2 = to_world(mb.position)
 	var same_spot: bool = mb.position.distance_to(_last_press) <= DOUBLE_CLICK_SLOP
 	_last_press = mb.position
-	var hand: bool = ctl.tool == EditorTool.Tool.HAND
+	var hand: bool = ctl.tool == EditorTool.Tool.HAND and not ctl.plan_mode
 	if _pending_at >= 0 and not same_spot:
 		# a press elsewhere: the deferred click was a single click after all
 		_pending_at = -1
@@ -251,6 +255,10 @@ func _process(delta: float) -> void:
 		_reading_age = 0.0
 		ctl.refresh_clamp()
 	refresh_meter()
+	if _fit_epoch != ctl.model_epoch:  # load / new / undo: refit when the plan came out different
+		_fit_epoch = ctl.model_epoch
+		if _plan_bounds() != _fitted_bounds:
+			fit()
 	_sync_rename_edit()
 
 
@@ -526,6 +534,8 @@ func _draw_circuit_label() -> float:
 func _draw_panel_hint(top: float) -> float:
 	if not ctl.panel_off_wall():
 		return top
+	if ctl.plan_mode:
+		return _draw_hint_box(tr("Rozvodnice není na zdi — po malování klikni Hotovo a přesuň ji nástrojem Přesunout."), top, COL_BANNER, COL_BANNER_BORDER)
 	return _draw_hint_box(tr("Rozvodnice není na zdi — namaluj místnost a přesuň ji nástrojem Přesunout."), top, COL_BANNER, COL_BANNER_BORDER)
 
 
@@ -640,6 +650,12 @@ func _sync_rename_edit() -> void:
 func _on_rename_submitted(text: String) -> void:
 	ctl.plan_rename(text)
 	_rename_shown = -1  # reopens (with the old name) if the name was refused
+
+
+## Clicking elsewhere confirms the typed name.
+func _on_rename_focus_exited() -> void:
+	if _rename_edit.visible and ctl.plan_edit.rename_index >= 0:
+		_on_rename_submitted(_rename_edit.text)
 
 
 func _on_rename_gui_input(event: InputEvent) -> void:
@@ -831,7 +847,9 @@ func _text(font: Font, pos: Vector2, text: String, fs: int, col: Color) -> void:
 
 func _draw_place_preview(hov: Dictionary) -> void:
 	var type_id: String = ctl.place_type
-	if ctl.tool == EditorTool.Tool.MOVE and ctl.inst.devices.has(ctl.move_from):
+	if ctl.tool == EditorTool.Tool.MOVE:
+		if not ctl.inst.devices.has(ctl.move_from):
+			return
 		type_id = (ctl.inst.devices[ctl.move_from] as PlacedDevice).type_id
 	elif ctl.tool != EditorTool.Tool.PLACE:
 		return

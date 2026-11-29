@@ -268,3 +268,23 @@ func test_door_refused_when_stub_too_short() -> void:
 	p2.rooms.append({"name": "A", "rect": Rect2(0.03, 0, 4, 3)})
 	p2.rebuild_walls()
 	assert_true(p2.add_door(Vector2(0.5, 0.0)) != "", "door centre 0.55 leaves a 0.07 m stub (0.55 - 0.45 - 0.03) at the corner")
+
+
+func test_flush_rooms_never_refused() -> void:
+	var refused: int = 0
+	for i: int in range(0, 30):
+		for j: int in range(0, 28):
+			var plan: FloorPlan = FloorPlan.new()
+			var x: float = 1.0 + i * 0.1
+			var y: float = 0.3 + j * 0.1
+			plan.add_room("A", Rect2(x, y, 2.5, 2.0))
+			var edge: float = plan.rooms[0]["rect"].end.x
+			if plan.add_room("B", Rect2(edge, y, 2.0, 2.0)) != "":
+				refused += 1
+			var bottom: float = plan.rooms[0]["rect"].end.y
+			if plan.add_room("C", Rect2(x, bottom, 2.0, 1.5)) != "":
+				refused += 1
+	assert_eq(refused, 0, "flush neighbours are accepted")
+	var q: FloorPlan = FloorPlan.new()
+	q.add_room("A", Rect2(0, 0, 3, 3))
+	assert_true(q.add_room("B", Rect2(2.9, 0, 3, 3)) != "", "real overlap still refused")

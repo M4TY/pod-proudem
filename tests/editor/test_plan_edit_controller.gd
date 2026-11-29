@@ -135,3 +135,29 @@ func test_controller_not_kept_alive_by_plan_edit() -> void:
 	var ref: WeakRef = weakref(ctl)
 	ctl = null
 	assert_true(ref.get_ref() == null, "no reference cycle between EditorController and PlanEditController")
+
+
+func test_painted_plan_without_devices_is_backed_up_by_new() -> void:
+	var ctl: EditorController = EditorController.new(Installation.new_default(FloorPlan.PLAN_EMPTY))
+	ctl.backup_path = "user://test_painted_backup.elektro"
+	ctl.set_plan_mode(true)
+	_paint(ctl, Vector2(0, 0), Vector2(4, 3))
+	ctl.set_plan_mode(false)
+	ctl.new_installation(FloorPlan.PLAN_EMPTY)
+	assert_true(ctl.message.contains("zálohovaná"), "painted plan backed up: " + ctl.message)
+	assert_true(FileAccess.file_exists(ctl.backup_path), "backup file exists")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ctl.backup_path))
+	var fresh: EditorController = EditorController.new(Installation.new_default())
+	fresh.backup_path = "user://test_painted_backup2.elektro"
+	fresh.new_installation()
+	assert_true(not fresh.message.contains("zálohovaná"), "untouched default is not backed up")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(fresh.backup_path))
+
+
+func test_plan_mode_clears_highlight_and_detail() -> void:
+	var ctl: EditorController = EditorController.new(Installation.new_default())
+	ctl.highlight_breaker = "b16_1"
+	ctl.detail_device = Installation.PANEL_ID
+	ctl.set_plan_mode(true)
+	assert_eq(ctl.highlight_breaker, "")
+	assert_eq(ctl.detail_device, "")

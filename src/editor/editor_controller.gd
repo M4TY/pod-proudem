@@ -88,6 +88,9 @@ func set_plan_mode(on: bool) -> void:
 	plan_mode = on
 	plan_edit.set_tool(PlanEditController.PlanTool.ROOM)
 	selected = ""
+	if on:
+		highlight_breaker = ""
+		detail_device = ""
 
 
 func set_plan_tool(t: int) -> void:
@@ -524,11 +527,21 @@ func new_installation(plan_id: String = FloorPlan.PLAN_KITCHEN) -> void:
 	message = tr("Nová stavba. Předchozí je zálohovaná.") if backed_up else tr("Nová stavba.")
 
 
+## True when the plan has rooms or doors that no catalogue map has (a hand-painted plan).
+func _plan_painted() -> bool:
+	var cur: Dictionary = inst.plan.to_dict()
+	for id: String in [FloorPlan.PLAN_KITCHEN, FloorPlan.PLAN_FLAT, FloorPlan.PLAN_EMPTY]:
+		if FloorPlan.create(id).to_dict() == cur:
+			return false
+	return true
+
+
 ## Writes the current model to backup_path when it holds more than the empty panel.
 ## Returns true when a backup was written.
 func _backup_current() -> bool:
 	var panel: PlacedDevice = inst.devices[Installation.PANEL_ID]
-	if inst.devices.size() <= 1 and panel.din.is_empty() and inst.wires.is_empty():
+	if inst.devices.size() <= 1 and panel.din.is_empty() and inst.wires.is_empty() \
+			and not _plan_painted():
 		return false
 	_sync()
 	return SaveFile.write(backup_path, inst, sim.circuit, meter_kwh).is_empty()
