@@ -23,12 +23,12 @@ const PE_STRIPE: float = 12.0  # px
 const POINT_H: float = 64.0
 const POINT_MIN_W: float = 120.0
 const TERM_H: float = 52.0
-const TERM_MIN_W: float = 64.0
-const TERM_MAX_STEP: float = 92.0
+const TERM_MIN_W: float = 44.0
 const BAR_H: float = 28.0
 const BAR_LABEL_W: float = 110.0
 const BAR_SCREWS: int = 12
-const MODULE_MAX_W: float = 150.0
+const MODULE_GAP: float = 2.0  # px between neighbouring devices on the rail: they touch, like real ones
+const TERM_GAP: float = 8.0  # px between neighbouring terminal boxes
 const WAGO_STEP: float = 58.0
 const CAP_R: float = 9.0
 const LABEL_SIZE: int = 20
@@ -526,7 +526,7 @@ func _ensure_layout() -> void:
 				ins.append(t)
 			else:
 				outs.append(t)
-		_din_terms[dn["id"]] = {"ins": ins, "outs": outs, "pos": dn["pos"]}
+		_din_terms[dn["id"]] = {"ins": ins, "outs": outs, "pos": dn["pos"], "unit": dn["unit"]}
 
 
 # ---- geometry ----
@@ -553,10 +553,9 @@ func _build_geometry() -> void:
 	_removers.clear()
 	var font: Font = _canvas.get_theme_default_font()
 	var band: Vector2 = _module_band()
-	var cell: float = 0.65 * area.x / maxi((_layout["din"] as Array).size(), 1)
 	for dn: Dictionary in _layout["din"]:
 		var cx: float = (dn["pos"] as Vector2).x * area.x
-		var w: float = minf(MODULE_MAX_W, cell - 20.0)
+		var w: float = float(dn["w"]) * area.x - MODULE_GAP
 		var r: Rect2 = Rect2(cx - w / 2.0, band.x, w, band.y - band.x)
 		_modules[dn["id"]] = r
 		var lever: Rect2 = Rect2(r.get_center() - Vector2(15.0, 26.0), Vector2(30.0, 60.0))
@@ -587,10 +586,10 @@ func _build_geometry() -> void:
 			var is_in: bool = (info["ins"] as Array).has(parts[2])
 			var names: Array = info["ins"] if is_in else info["outs"]
 			var j: int = names.find(parts[2])
-			var step: float = minf(TERM_MAX_STEP, cell / maxf(names.size(), 1.0))
+			var step: float = float(info["unit"]) * area.x  # one terminal per module
 			var tx: float = (info["pos"] as Vector2).x * area.x + (j - (names.size() - 1) / 2.0) * step
 			var ty: float = band.x - 8.0 - TERM_H / 2.0 if is_in else band.y + 8.0 + TERM_H / 2.0
-			rect = _centered(Vector2(tx, ty), Vector2(maxf(TERM_MIN_W, step - 10.0), TERM_H))
+			rect = _centered(Vector2(tx, ty), Vector2(maxf(TERM_MIN_W, step - TERM_GAP), TERM_H))
 			edge = "top" if is_in else "bottom"
 		else:
 			rect = _centered(c, Vector2(maxf(POINT_MIN_W, _text_w(font, _short(p), LABEL_SIZE) + 28.0), POINT_H))

@@ -15,6 +15,9 @@ enum DetailMode { WIRE, TESTER, VOLTMETER, OHMMETER, REVISION }
 ## The three revision measurements; the first probe is on L (or the measured point), the second on PE.
 enum RevisionTest { LOOP, INSULATION, RCD }
 
+const DIN_START: float = 0.15  # left end of the first device on the rail (fraction of width)
+const DIN_SPAN: float = 0.65  # rail length available to devices
+const DIN_UNIT_MAX: float = 0.05  # one module at most this wide (~85 px on a wide window)
 var ctl: EditorController
 var device_id: String = ""
 var selected_end: String = ""
@@ -103,14 +106,23 @@ func _layout_panel(points: Array[Dictionary], din: Array[Dictionary]) -> void:
 		var slots: int = int(Catalog.wago(wg["type"])["slots"])
 		var pos: Vector2 = Vector2(0.94 - 0.04 * (i / 8), 0.08 + 0.07 * (i % 8))
 		points.append(_point(p + str(wg["id"]), "WAGO %d" % slots, pos, "wago", slots))
-	var cell: float = 0.65 / maxi(panel.din.size(), 1)
+	# devices sit side by side on the rail like real ones: a breaker is one module wide,
+	# main switch / RCD / RCBO two; the module width shrinks only when the rail fills up
+	var total: int = 0
+	for dn: Dictionary in panel.din:
+		total += int(Catalog.din(dn["type"]).get("modules", 1))
+	var unit: float = din_unit(total)
+	var x: float = DIN_START
 	for i: int in panel.din.size():
 		var dn: Dictionary = panel.din[i]
-		var cx: float = 0.15 + cell * (i + 0.5)
+		var m: int = int(Catalog.din(dn["type"]).get("modules", 1))
+		var cx: float = x + m * unit / 2.0
+		x += m * unit
 		var did: String = dn["id"]
 		var label: String = _din_label(dn["type"])
 		var state: Dictionary = ctl.device_state(did)
-		din.append({"id": did, "type": dn["type"], "label": label, "pos": _clamp(Vector2(cx, 0.45)), "closed": bool(state.get("closed", true))})
+		din.append({"id": did, "type": dn["type"], "label": label, "pos": _clamp(Vector2(cx, 0.45)),
+			"w": m * unit, "unit": unit, "closed": bool(state.get("closed", true))})
 		var ins: Array[String] = []
 		var outs: Array[String] = []
 		for t: String in Catalog.din(dn["type"])["terminals"]:
@@ -118,12 +130,16 @@ func _layout_panel(points: Array[Dictionary], din: Array[Dictionary]) -> void:
 				ins.append(t)
 			else:
 				outs.append(t)
-		var off: float = minf(0.04, cell / 3.0)
 		for group: Array in [[ins, 0.35], [outs, 0.55]]:
 			var names: Array[String] = group[0]
-			for j: int in names.size():
-				var pos: Vector2 = Vector2(cx + (j - (names.size() - 1) / 2.0) * off, group[1])
+			for j: int in names.size():  # one terminal per module, centred on it
+				var pos: Vector2 = Vector2(cx + (j - (names.size() - 1) / 2.0) * unit, group[1])
 				points.append(_point(p + did + "/" + names[j], "%s %s" % [label, names[j]], pos, "terminal", Catalog.TERMINAL_CAPACITY))
+
+
+## Width of one DIN module as a fraction of the canvas width, for `total_modules` on the rail.
+static func din_unit(total_modules: int) -> float:
+	return minf(DIN_UNIT_MAX, DIN_SPAN / maxi(total_modules, 1))
 
 
 func _din_label(type_id: String) -> String:
