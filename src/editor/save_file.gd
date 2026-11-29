@@ -82,7 +82,10 @@ static func read(path: String) -> Dictionary:
 		fail["error"] = TranslationServer.translate("Toto není soubor stavby ElektroGame.")
 		return fail
 	var data: Dictionary = parsed
-	var res: Dictionary = InstallationIO.from_dict(data.get("installation", {}))
+	if not data.get("installation") is Dictionary:
+		fail["error"] = TranslationServer.translate("Toto není soubor stavby ElektroGame.")
+		return fail
+	var res: Dictionary = InstallationIO.from_dict(data["installation"])
 	if not bool(res["ok"]):
 		fail["error"] = String(res["error"])
 		return fail

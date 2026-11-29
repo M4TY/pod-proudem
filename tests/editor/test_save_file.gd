@@ -86,17 +86,52 @@ func test_load_broken_file_keeps_model() -> void:
 	_rm(p)
 
 
+func _assert_rejected(ctl: EditorController, p: String, label: String) -> void:
+	var rev: int = ctl.inst.revision
+	var n: int = ctl.inst.devices.size()
+	var epoch: int = ctl.model_epoch
+	ctl.message = ""
+	assert_true(not ctl.load_from(p), label + ": fails")
+	assert_true(not ctl.message.is_empty(), label + ": message")
+	assert_eq(ctl.inst.revision, rev, label + ": revision")
+	assert_eq(ctl.inst.devices.size(), n, label + ": devices")
+	assert_eq(ctl.model_epoch, epoch, label + ": epoch")
+
+
 func test_load_foreign_format() -> void:
-	var ctl: EditorController = EditorController.new(Installation.new_default())
+	var ctl: EditorController = _built()[0]
 	var p: String = _path("foreign")
 	_write_text(p, '{"format": "jiny"}')
-	assert_true(not ctl.load_from(p), "fails")
+	_assert_rejected(ctl, p, "foreign")
 	_rm(p)
 
 
 func test_load_missing_file() -> void:
-	var ctl: EditorController = EditorController.new(Installation.new_default())
-	assert_true(not ctl.load_from("user://test_save_neexistuje.elektro"), "fails")
+	var ctl: EditorController = _built()[0]
+	_assert_rejected(ctl, "user://test_save_neexistuje.elektro", "missing")
+
+
+func test_load_installation_not_object() -> void:
+	var ctl: EditorController = _built()[0]
+	var p: String = _path("notobj")
+	for body: String in ['null', '"x"', '[1]']:
+		_write_text(p, '{"format": "%s", "installation": %s}' % [SaveFile.FORMAT, body])
+		_assert_rejected(ctl, p, "installation " + body)
+	_write_text(p, "[1, 2]")
+	_assert_rejected(ctl, p, "top-level array")
+	_rm(p)
+
+
+func test_load_connection_to_missing_point() -> void:
+	var ctl: EditorController = _built()[0]
+	var d: Dictionary = InstallationIO.to_dict(ctl.inst)
+	var conns: Dictionary = d["connections"]
+	assert_true(conns.size() > 0, "has connections")
+	conns[conns.keys()[0]] = "neexistuje/x"
+	var p: String = _path("badpoint")
+	_write_text(p, JSON.stringify({"format": SaveFile.FORMAT, "installation": d, "switching": {}}))
+	_assert_rejected(ctl, p, "bad point")
+	_rm(p)
 
 
 func test_new_installation_clears_and_bumps_epoch() -> void:

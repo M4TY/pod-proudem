@@ -331,6 +331,7 @@ func _replace_model(loaded: Installation, switching: Dictionary) -> void:
 	SaveFile.apply_switching(sim.circuit, switching)
 	sim.mark_dirty()
 	events.clear()
+	last_shock = null
 	selected = ""
 	detail_device = ""
 	cancel()
