@@ -67,3 +67,21 @@ Simulátor domácí elektroinstalace podle české praxe. Má bavit a učit: pro
 - **Tři fáze:** současný řešič počítá reálná čísla (stejnosměrný ekvivalent). Fáze posunuté o 120° vyžadují komplexní (fázorový) výpočet a sdílený PEN pro všechny fáze. Bude to samostatný plán, ne jen přidání zdrojů.
 - **Dotyk a uzemnění:** člověk je teď vztažen k zemi transformátoru, proto dotyk PE pod velkou zátěží hlásí slabou ránu. Plán 3 (přístroje) zavede místní uzemnění domu.
 - **Rozhraní pro editor:** prvky musí umět vypsat své svorky a parametry, odmítat duplicitní id a simulátor má poznat změnu bez ručního `mark_dirty()`. První úkol plánu 2.
+
+## Rozhodnutí 2026-11-29: díly a mapy (plány 5 a 6)
+
+Pořadí: plán 5 díly, plán 6 mapy a malování, pak kontrola normy a schéma.
+
+**Plán 5 — díly**
+- Jističe 1P: B6, B10, B13, B16, B20, B25, B32 a C10, C16, C20. Charakteristika B vypíná okamžitě od 5·In, C od 10·In. Kabely navíc CYKY 3×4 a 3×6.
+- Chráničojistič 1+N, 30 mA, typ A: B10, B16, B20. Dva moduly, svorky L/N vstup a výstup. Při závadě vypne jen svůj okruh.
+- Elektroměr pevně v rozvodnici před hlavním vypínačem (nedá se smazat): okamžitý příkon W, spotřeba kWh, cena při 6 Kč/kWh; cena i v dolní liště.
+- Revizní přístroj jako čtvrtý režim detailu (klávesa R): impedance smyčky L–PE s vyhodnocením vypnutí jističe (Zs·Ia ≤ U0), izolační odpor 500 V na vypnutém okruhu (min. 1 MΩ), test chrániče (30 mA do PE: vybavil / nevybavil, čas, dotykové napětí; chránič opravdu vypadne). Protokol z revize až s kontrolou normy.
+
+**Plán 6 — mapy**
+- Druhá mapa Byt 2+kk (~50 m²: předsíň, koupelna, kuchyň s obývákem, ložnice).
+- „Nová“ nabídne: Kuchyň + chodba, Byt 2+kk, Prázdný (namaluj si).
+- Malování: místnosti jako obdélníky tažené myší (mřížka 10 cm), stěny z okrajů, jména místností, dveře kliknutím do stěny.
+- Smazání nebo posun místnosti hra odmítne, když by prvek zůstal mimo zeď (a řekne který).
+- Nástroj Přesunout pro všechny prvky včetně rozvodnice; kabely se přichytí.
+- Půdorys se ukládá do souboru stavby; staré soubory se načtou jako Kuchyň + chodba.
