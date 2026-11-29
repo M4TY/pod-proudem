@@ -19,6 +19,7 @@ const DETAIL_MODE_KEYS: Dictionary = {
 	KEY_T: DetailController.DetailMode.TESTER,
 	KEY_V: DetailController.DetailMode.VOLTMETER,
 	KEY_O: DetailController.DetailMode.OHMMETER,
+	KEY_R: DetailController.DetailMode.REVISION,
 }
 
 var ctl: EditorController
@@ -59,6 +60,8 @@ func _ready() -> void:
 			_build_cable_hint()
 		elif shot_name == "detail_multimeter":
 			_build_detail_multimeter()
+		elif shot_name == "detail_revision":
+			_build_detail_revision()
 		elif shot_name == "plan_clamp":
 			_build_plan_clamp()
 		elif shot_name == "diagnose":
@@ -451,6 +454,18 @@ func _build_detail_multimeter() -> void:
 	detail.set_mode(DetailController.DetailMode.VOLTMETER)
 	detail.dc.probe(ids["k1"] + "/L")
 	detail.dc.probe(ids["k1"] + "/N")
+	_refresh()
+
+
+## Acceptance installation, kitchen socket k1 in the detail with the loop impedance L-PE measured.
+func _build_detail_revision() -> void:
+	var ids: Dictionary = _acceptance_ids(false)
+	ctl.open_detail(ids["k1"])
+	detail.refresh()
+	detail.set_mode(DetailController.DetailMode.REVISION)
+	detail.dc.set_revision_test(DetailController.RevisionTest.LOOP)
+	detail.dc.probe(ids["k1"] + "/L")
+	detail.dc.probe(ids["k1"] + "/PE")
 	_refresh()
 
 

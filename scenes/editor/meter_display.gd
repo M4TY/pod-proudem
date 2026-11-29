@@ -12,12 +12,15 @@ const PROBE_SIZE: int = 17
 const LINE_SIZE: int = 20
 const NOTE_SIZE: int = 18
 const LCD_INSET: float = 8.0
+const VERDICT_SIZE: int = 20
 
 const COL_CASE := Color(0.2, 0.21, 0.2)
 const COL_CASE_EDGE := Color(0.05, 0.05, 0.05)
 const COL_LCD := Color(0.13, 0.2, 0.15)
 const COL_DIGITS := Color(0.62, 1.0, 0.66)
 const COL_DIGITS_DIM := Color(0.62, 1.0, 0.66, 0.35)
+const COL_PASS := Color(0.45, 1.0, 0.5)
+const COL_FAIL := Color(1.0, 0.38, 0.32)
 const COL_WARN := Color(1.0, 0.55, 0.3)
 const COL_TEXT := Color(0.86, 0.9, 0.86)
 const COL_MUTED := Color(0.62, 0.68, 0.63)
@@ -36,6 +39,8 @@ var _caption: String = ""
 var _lines: Array[String] = []
 var _note: String = ""
 var _neon: int = Neon.NONE
+var _verdict: String = ""  # revision verdict under the value, green when _verdict_pass
+var _verdict_pass: bool = false
 var _layout_h: float = 0.0
 
 
@@ -46,8 +51,8 @@ func _ready() -> void:
 ## mode: instrument name; probes: [[Color, label], ...]; value: big text ("" = dashes);
 ## caption: small line just above the value; lines: extra lines under the value; neon: Neon.*.
 func show_reading(mode: String, probes: Array[Array], value: String, ok: bool, caption: String,
-		lines: Array[String], note: String, neon: int) -> void:
-	if mode == _mode and probes == _probes and value == _value and ok == _value_ok and caption == _caption \
+		lines: Array[String], note: String, neon: int, verdict: String = "", verdict_pass: bool = false) -> void:
+	if verdict == _verdict and verdict_pass == _verdict_pass and mode == _mode and probes == _probes and value == _value and ok == _value_ok and caption == _caption \
 			and lines == _lines and note == _note and neon == _neon:
 		return
 	_mode = mode
@@ -58,6 +63,8 @@ func show_reading(mode: String, probes: Array[Array], value: String, ok: bool, c
 	_lines = lines
 	_note = note
 	_neon = neon
+	_verdict = verdict
+	_verdict_pass = verdict_pass
 	_relayout()
 	queue_redraw()
 
@@ -106,6 +113,7 @@ func _relayout() -> void:
 		h += LINE_SIZE + 6.0
 	h += _value_size() + 16.0
 	h += _lines.size() * (LINE_SIZE + 6.0)
+	h += _verdict_height()
 	h += LCD_INSET
 	if not _note.is_empty():
 		h += 8.0 + _wrap(_note, NOTE_SIZE).size() * (NOTE_SIZE + 4.0)
@@ -153,6 +161,11 @@ func _draw() -> void:
 	for line: String in _lines:
 		y += LINE_SIZE + 6.0
 		draw_string(font, Vector2(x, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, LINE_SIZE, COL_DIGITS)
+	if not _verdict.is_empty():
+		y += 6.0
+		for line: String in _wrap(_verdict, VERDICT_SIZE):
+			y += VERDICT_SIZE + 4.0
+			draw_string(font, Vector2(x, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, VERDICT_SIZE, COL_PASS if _verdict_pass else COL_FAIL)
 	y = lcd_top + lcd_h
 	if not _note.is_empty():
 		y += 8.0
@@ -169,7 +182,12 @@ func _lcd_height() -> float:
 		h += LINE_SIZE + 6.0
 	h += _value_size() + 16.0
 	h += _lines.size() * (LINE_SIZE + 6.0)
+	h += _verdict_height()
 	return h
+
+
+func _verdict_height() -> float:
+	return 0.0 if _verdict.is_empty() else _wrap(_verdict, VERDICT_SIZE).size() * (VERDICT_SIZE + 4.0) + 6.0
 
 
 ## Glass neon lamp of a voltage tester: two electrodes, glowing orange when lit.

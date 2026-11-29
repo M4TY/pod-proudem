@@ -81,6 +81,8 @@ var _mode_buttons: Array[Button] = []  # indexed by DetailController.DetailMode
 var _instrument_box: VBoxContainer  # shown instead of the wiring menu in instrument modes
 var _instrument_help: Label
 var _meter: MeterDisplay
+var _revision_box: VBoxContainer  # the three revision test buttons (revision mode only)
+var _test_buttons: Array[Button] = []  # indexed by DetailController.RevisionTest
 var _reading_age: float = 0.0
 
 var _layout: Dictionary = {}
@@ -136,12 +138,12 @@ func setup(ctl_: EditorController) -> void:
 	var modes: HBoxContainer = HBoxContainer.new()
 	modes.add_theme_constant_override("separation", 6)
 	col.add_child(modes)
-	var names: Array[String] = [tr("Zapojovat"), tr("Zkoušečka"), tr("Multimetr"), tr("Ohmmetr")]
-	var keys: Array[String] = ["W", "T", "V", "O"]
+	var names: Array[String] = [tr("Zapojovat"), tr("Zkoušečka"), tr("Multimetr"), tr("Ohmmetr"), tr("Revize")]
+	var keys: Array[String] = ["W", "T", "V", "O", "R"]
 	for i: int in names.size():
 		var b: Button = Button.new()
 		b.text = "%s (%s)" % [names[i], keys[i]]
-		b.custom_minimum_size = Vector2(170, BUTTON_HEIGHT)
+		b.custom_minimum_size = Vector2(150, BUTTON_HEIGHT)
 		b.focus_mode = Control.FOCUS_NONE
 		var active: StyleBoxFlat = StyleBoxFlat.new()
 		active.bg_color = COL_ACTIVE
@@ -181,6 +183,23 @@ func setup(ctl_: EditorController) -> void:
 	_instrument_help.add_theme_font_size_override("font_size", 18)
 	_instrument_help.add_theme_color_override("font_color", COL_MUTED)
 	_instrument_box.add_child(_instrument_help)
+	_revision_box = VBoxContainer.new()
+	_revision_box.add_theme_constant_override("separation", 4)
+	_instrument_box.add_child(_revision_box)
+	var test_names: Array[String] = [tr("Smyčka L–PE"), tr("Izolace %d V") % int(SimConstants.INSULATION_TEST_VOLTAGE), tr("Test chrániče")]
+	for i: int in test_names.size():
+		var tb: Button = Button.new()
+		tb.text = test_names[i]
+		tb.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)
+		tb.focus_mode = Control.FOCUS_NONE
+		tb.add_theme_font_size_override("font_size", 20)
+		var t: int = i
+		tb.pressed.connect(func() -> void:
+			dc.set_revision_test(t)
+			_reading_age = 0.0
+			_refresh_mode())
+		_revision_box.add_child(tb)
+		_test_buttons.append(tb)
 	var spacer: Control = Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -261,7 +280,7 @@ func escape() -> void:
 		ctl.close_detail()
 
 
-## Switches between wiring and the instruments (mode bar, keys W/T/V/O).
+## Switches between wiring and the instruments (mode bar, keys W/T/V/O/R).
 func set_mode(m: int) -> void:
 	if dc == null:
 		return
@@ -278,6 +297,9 @@ func _refresh_mode() -> void:
 	var wiring: bool = m == DetailController.DetailMode.WIRE
 	_menu.visible = wiring
 	_instrument_box.visible = not wiring
+	_revision_box.visible = m == DetailController.DetailMode.REVISION
+	for i: int in _test_buttons.size():
+		_style_test_button(_test_buttons[i], i == dc.revision_test)
 	match m:
 		DetailController.DetailMode.WIRE:
 			_hint.text = tr("Klikni na konec vodiče dole, pak na svorku = zapojit. Klik na zapojený konec = odpojit.")
@@ -287,6 +309,8 @@ func _refresh_mode() -> void:
 			_hint.text = tr("Multimetr: klikni na první bod (červený hrot), pak na druhý (černý hrot).")
 		DetailController.DetailMode.OHMMETER:
 			_hint.text = tr("Ohmmetr: červený hrot, pak černý. Měř jen bez napětí.")
+		DetailController.DetailMode.REVISION:
+			_hint.text = tr("Revize: vyber test vpravo, pak první hrot na L (nebo měřený bod) a druhý na PE.")
 	if not wiring:
 		_instrument_help.text = tr("Měření nic nezapojuje ani neodpojuje. Pravé tlačítko nebo Esc = zvednout hroty.")
 		_update_meter()
@@ -323,7 +347,27 @@ func _update_meter() -> void:
 				note = tr("Klikni na první bod (červený hrot).")
 			elif dc.probe_b.is_empty():
 				note = tr("Teď klikni na druhý bod (černý hrot).")
-	_meter.show_reading(mode_name, probes, value, ok, "", [] as Array[String], note, neon)
+	var verdict: String = ""
+	if dc.mode == DetailController.DetailMode.REVISION:
+		mode_name = tr("Revize — %s") % [tr("smyčka"), tr("izolace"), tr("test chrániče")][dc.revision_test]
+		if dc.probe_a.is_empty():
+			note = tr("Klikni na první bod (L nebo měřený bod).")
+		elif dc.probe_b.is_empty():
+			note = tr("Teď klikni na druhý bod (PE).")
+		if ok and not r.is_empty() and str(r.get("verdict", "")) != value:
+			verdict = str(r["verdict"])
+	_meter.show_reading(mode_name, probes, value, ok, "", [] as Array[String], note, neon, verdict, bool(r.get("pass", false)))
+
+
+## Fixed-width, always visible test button; the chosen test is filled blue.
+func _style_test_button(b: Button, chosen: bool) -> void:
+	for st: String in ["normal", "hover", "pressed"]:
+		var sb: StyleBoxFlat = StyleBoxFlat.new()
+		sb.bg_color = COL_ACTIVE if chosen else [Color(0.2, 0.22, 0.27), Color(0.28, 0.32, 0.4), Color(0.13, 0.42, 0.85)][["normal", "hover", "pressed"].find(st)]
+		sb.set_border_width_all(2)
+		sb.border_color = Color(0.55, 0.6, 0.7)
+		sb.set_corner_radius_all(4)
+		b.add_theme_stylebox_override(st, sb)
 
 
 func _build_menu(d: PlacedDevice) -> void:

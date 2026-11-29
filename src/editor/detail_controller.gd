@@ -10,7 +10,10 @@ const END_STEP: float = 0.06
 const END_GROUP_GAP: float = 0.03
 
 ## WIRE connects conductors; the instrument modes only measure and never change the wiring.
-enum DetailMode { WIRE, TESTER, VOLTMETER, OHMMETER }
+enum DetailMode { WIRE, TESTER, VOLTMETER, OHMMETER, REVISION }
+
+## The three revision measurements; the first probe is on L (or the measured point), the second on PE.
+enum RevisionTest { LOOP, INSULATION, RCD }
 
 var ctl: EditorController
 var device_id: String = ""
@@ -21,6 +24,10 @@ var probe_b: String = ""  # black probe
 var reading: Dictionary = {}  # last Instruments result, {} = nothing measured yet
 var _ohm_cache: Dictionary = {}  # last full ohmmeter result
 var _ohm_key: String = ""  # probes + ctl.state_signature() the cache belongs to
+var revision_test: int = RevisionTest.LOOP
+var _rev_cache: Dictionary = {}  # last loop / insulation result
+var _rev_key: String = ""  # test + probes + ctl.state_signature() the cache belongs to
+var _rcd_done_key: String = ""  # probes of the RCD test already run ("" = none); it never repeats by itself
 
 
 func _init(ctl_: EditorController, device_id_: String) -> void:
@@ -249,10 +256,17 @@ func set_mode(m: int) -> void:
 	clear_probes()
 
 
+## Picks the revision measurement; the probes and the reading are dropped.
+func set_revision_test(t: int) -> void:
+	revision_test = t
+	clear_probes()
+
+
 func clear_probes() -> void:
 	probe_a = ""
 	probe_b = ""
 	reading = {}
+	_rcd_done_key = ""
 
 
 ## Touches a point or conductor end with the instrument of the current mode. The tester measures
@@ -263,7 +277,7 @@ func probe(point_or_end: String) -> void:
 		DetailMode.TESTER:
 			probe_a = point_or_end
 			probe_b = ""
-		DetailMode.VOLTMETER, DetailMode.OHMMETER:
+		DetailMode.VOLTMETER, DetailMode.OHMMETER, DetailMode.REVISION:
 			if probe_a.is_empty() or not probe_b.is_empty():
 				probe_a = point_or_end
 				probe_b = ""
@@ -288,6 +302,9 @@ func refresh_reading() -> void:
 		DetailMode.OHMMETER:
 			if not probe_b.is_empty():
 				reading = _ohm_reading()
+		DetailMode.REVISION:
+			if not probe_b.is_empty():
+				reading = _revision_reading()
 
 
 ## Ohmmeter on the current probes: the live-voltage refusal is checked every time, the circuit
@@ -301,6 +318,26 @@ func _ohm_reading() -> Dictionary:
 		_ohm_key = key
 		_ohm_cache = Instruments.ohmmeter(ctl, probe_a, probe_b)
 	return _ohm_cache
+
+
+## Revision measurement on the current probes. Loop and insulation are solved again only when the
+## probes or the circuit state changed; the RCD test runs once per probe pair (it trips the RCD)
+## and its result stays until the probes change.
+func _revision_reading() -> Dictionary:
+	var pair: String = "%s|%s" % [probe_a, probe_b]
+	if revision_test == RevisionTest.RCD:
+		if _rcd_done_key != pair:
+			_rcd_done_key = pair
+			_rev_cache = Revision.rcd_test(ctl, probe_a, probe_b)
+		return _rev_cache
+	var key: String = "%d|%s|%d" % [revision_test, pair, ctl.state_signature()]
+	if key != _rev_key:
+		_rev_key = key
+		if revision_test == RevisionTest.LOOP:
+			_rev_cache = Revision.loop_impedance(ctl, probe_a, probe_b)
+		else:
+			_rev_cache = Revision.insulation(ctl, probe_a, probe_b)
+	return _rev_cache
 
 
 # ---- equipment ----
