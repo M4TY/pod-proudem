@@ -8,7 +8,6 @@ const ZOOM_MIN: float = 0.5
 const ZOOM_MAX: float = 4.0
 const ZOOM_STEP: float = 1.15
 const PAN_GESTURE_SPEED: float = 20.0  # px per trackpad pan-gesture unit
-const FIT_TOP_RESERVE: float = 80.0  # px kept clear above the fitted plan
 const FIT_MARGIN: float = 0.7  # m around the walls when fitting
 const GRID_STEP: float = 0.5  # m
 const MARKER_R: float = 0.15  # m, device marker radius at zoom 1
@@ -16,7 +15,6 @@ const MARKER_R_MIN: float = 16.0  # px
 const LABEL_SIZE: int = 20
 const SUBLABEL_SIZE: int = 16
 const ROOM_LABEL_SIZE: int = 26
-const DOOR_MAX_GAP: float = 1.3  # m, collinear wall gap considered a door
 const HAND_CLICK_DELAY_MS: int = 250  # Ruka on a switch/socket waits this long for a double-click
 const DOUBLE_CLICK_SLOP: float = 8.0  # px, second press this close counts as the same spot
 
@@ -71,7 +69,6 @@ var _user_moved: bool = false
 var _mouse: Vector2 = Vector2(-1000, -1000)
 var _mouse_inside: bool = false
 var _panning: bool = false
-var _doors: Array[Dictionary] = []
 var _info: Dictionary = {}  # device id -> {inward, wall_dir, label, sub}; static per revision
 var _info_revision: int = -1
 var _pending_click: Vector2 = Vector2.ZERO  # world point of a deferred Ruka click
@@ -84,7 +81,6 @@ var _reading_age: float = 0.0
 
 func setup(ctl_: EditorController) -> void:
 	ctl = ctl_
-	_doors = _find_doors(ctl.inst.plan)
 	clip_contents = true
 	focus_mode = Control.FOCUS_NONE
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -107,9 +103,10 @@ func fit() -> void:
 	_user_moved = false
 	var b: Rect2 = _plan_bounds().grow(FIT_MARGIN)
 	# the top strip stays free for the banner and hint labels
-	var area: Vector2 = Vector2(size.x, maxf(size.y - FIT_TOP_RESERVE, 1.0))
+	var reserve: float = _top_labels_height()
+	var area: Vector2 = Vector2(size.x, maxf(size.y - reserve, 1.0))
 	zoom = clampf(minf(area.x / (b.size.x * PX_PER_M), area.y / (b.size.y * PX_PER_M)), ZOOM_MIN, ZOOM_MAX)
-	origin = Vector2(size.x / 2.0, FIT_TOP_RESERVE + area.y / 2.0) - b.get_center() * PX_PER_M * zoom
+	origin = Vector2(size.x / 2.0, reserve + area.y / 2.0) - b.get_center() * PX_PER_M * zoom
 	queue_redraw()
 
 
@@ -355,34 +352,26 @@ func _draw_walls() -> void:
 			draw_rect(Rect2(p - Vector2(w, w) / 2.0, Vector2(w, w)), COL_WALL)
 
 
-## Door = gap between two collinear wall segments.
-func _find_doors(plan: FloorPlan) -> Array[Dictionary]:
+## Doors of the current plan: {"hinge", "end", "normal"} in metres, derived at draw time.
+func _door_shapes() -> Array[Dictionary]:
+	var plan: FloorPlan = ctl.inst.plan
 	var out: Array[Dictionary] = []
-	for i: int in plan.walls.size():
-		for j: int in range(i + 1, plan.walls.size()):
-			var wi: PackedVector2Array = plan.walls[i]
-			var wj: PackedVector2Array = plan.walls[j]
-			var di: Vector2 = (wi[1] - wi[0]).normalized()
-			if absf(di.cross((wj[1] - wj[0]).normalized())) > 0.01:
-				continue
-			for pi: Vector2 in wi:
-				for pj: Vector2 in wj:
-					var gap: Vector2 = pj - pi
-					var gap_len: float = gap.length()
-					var oi: Vector2 = wi[1] if pi == wi[0] else wi[0]
-					var oj: Vector2 = wj[1] if pj == wj[0] else wj[0]
-					var facing: bool = oi.distance_to(pj) > gap_len and oj.distance_to(pi) > gap_len
-					if facing and gap_len > 0.05 and gap_len <= DOOR_MAX_GAP and absf(di.cross(gap.normalized())) < 0.01:
-						var n: Vector2 = Vector2(-di.y, di.x)
-						var mid: Vector2 = (pi + pj) / 2.0
-						if plan.room_at(mid + n * 0.3) == "":
-							n = -n
-						out.append({"hinge": pi, "end": pj, "normal": n})
+	for c: Vector2 in plan.doors:
+		var horizontal: bool = false
+		for room: Dictionary in plan.rooms:
+			var r: Rect2 = room["rect"]
+			if c.x >= r.position.x - 0.01 and c.x <= r.end.x + 0.01 and (absf(c.y - r.position.y) < 0.01 or absf(c.y - r.end.y) < 0.01):
+				horizontal = true
+		var axis: Vector2 = Vector2.RIGHT if horizontal else Vector2.DOWN
+		var n: Vector2 = Vector2(-axis.y, axis.x)
+		if plan.room_at(c + n * 0.3) == "":
+			n = -n
+		out.append({"hinge": c - axis * FloorPlan.DOOR_WIDTH / 2.0, "end": c + axis * FloorPlan.DOOR_WIDTH / 2.0, "normal": n})
 	return out
 
 
 func _draw_doors() -> void:
-	for d: Dictionary in _doors:
+	for d: Dictionary in _door_shapes():
 		var hinge: Vector2 = to_screen(d["hinge"])
 		var end: Vector2 = to_screen(d["end"])
 		var n: Vector2 = d["normal"]
@@ -452,6 +441,18 @@ func _draw_badge(c: Vector2) -> void:
 	draw_circle(c, BADGE_R, COL_BADGE)
 	var tw: Vector2 = font.get_string_size("!", HORIZONTAL_ALIGNMENT_LEFT, -1, BADGE_FONT_SIZE)
 	draw_string(font, c + Vector2(-tw.x / 2.0, BADGE_FONT_SIZE * 0.36), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, BADGE_FONT_SIZE, COL_MARKER)
+
+
+## Height of the label boxes stacked at the top of the plan (banner, circuit tag, panel hint).
+func _top_labels_height() -> float:
+	var font: Font = get_theme_default_font()
+	var width: float = size.x - 2.0 * (BANNER_MARGIN + BANNER_PAD)
+	var h: float = BANNER_MARGIN
+	if (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din.is_empty():
+		h += font.get_multiline_string_size(tr("Rozvodnice je prázdná. Dvojklik na R → Vložit typickou sestavu (nebo přidej přístroje sám)."), HORIZONTAL_ALIGNMENT_CENTER, width, BANNER_FONT_SIZE).y + 2.0 * BANNER_PAD + BANNER_MARGIN
+	if ctl.panel_off_wall():
+		h += font.get_multiline_string_size(tr("Rozvodnice není na zdi — namaluj místnost a přesuň ji nástrojem Přesunout."), HORIZONTAL_ALIGNMENT_CENTER, width, BANNER_FONT_SIZE).y + 2.0 * BANNER_PAD + BANNER_MARGIN
+	return h
 
 
 ## Banner at the top while the panel has no DIN devices (nothing can be live yet).

@@ -78,6 +78,8 @@ func _ready() -> void:
 			_build_circuit_highlight()
 		elif shot_name == "new_dialog":
 			_new()
+		elif shot_name == "empty_plot":
+			_choose_map(FloorPlan.PLAN_EMPTY)
 		elif shot_name == "flat_2kk":
 			_choose_map(FloorPlan.PLAN_FLAT)
 		_take_screenshot_and_quit(shot_name)
@@ -191,6 +193,12 @@ func _build_picker() -> void:
 	_picker.add_child(centre)
 	var panel: PanelContainer = PanelContainer.new()
 	centre.add_child(panel)
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.16, 0.17, 0.2)
+	style.border_color = Color(0.45, 0.6, 0.9)
+	style.set_border_width_all(3)
+	style.set_corner_radius_all(8)
+	panel.add_theme_stylebox_override("panel", style)
 	var margin: MarginContainer = MarginContainer.new()
 	for side: String in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 24)
@@ -293,6 +301,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	var k: InputEventKey = event
 	if k.echo:
 		return
+	if _picker.visible:
+		if k.pressed and k.keycode == KEY_ESCAPE:
+			_picker.visible = false
+		get_viewport().set_input_as_handled()
+		return
 	if k.keycode == KEY_SPACE:
 		if k.pressed:
 			plan.space_held = true
@@ -304,11 +317,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if not k.pressed:
-		return
-	if _picker.visible:
-		if k.keycode == KEY_ESCAPE:
-			_picker.visible = false
-		get_viewport().set_input_as_handled()
 		return
 	if _command_key(k):
 		get_viewport().set_input_as_handled()
