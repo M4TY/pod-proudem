@@ -1050,11 +1050,15 @@ func _draw_modules(hov: Dictionary) -> void:
 			rating = "%d A" % int(spec["rating"])
 		elif kind in ["rcd", "rcbo"]:
 			rating = "30 mA"
+		# the × shows only while the mouse is over this device, so a narrow breaker keeps its whole
+		# width for the label ("B10" on a laptop screen)
+		var show_x: bool = dc.mode == DetailController.DetailMode.WIRE and not _covered() \
+			and hov.get("id", "") == id and _drag_din.is_empty()
 		PanelDrawing.draw_module(c, font, r, _levers[id], _tests.get(id, Rect2()), kind, str(dn["label"]), rating,
 			bool(ctl.device_state(id).get("closed", false)),
-			kind_hot == "lever" and hov["id"] == id, kind_hot == "test" and hov["id"] == id)
-		# remove button (wiring mode only, not under the cover)
-		if dc.mode != DetailController.DetailMode.WIRE or _covered():
+			kind_hot == "lever" and hov["id"] == id, kind_hot == "test" and hov["id"] == id,
+			58.0 if show_x else 10.0)
+		if not show_x:
 			continue
 		var rc: Vector2 = _removers[id]
 		var hot: bool = kind_hot == "remove" and hov["id"] == id

@@ -37,8 +37,9 @@ static func draw(c: Control, r: Rect2, font: Font, kwh: float, power_w: float, c
 	var x: float = r.position.x + 10.0
 	var w: float = r.size.x - 20.0
 	var y: float = r.position.y + 24.0
-	c.draw_string(font, Vector2(x, y), TranslationServer.translate("ELEKTROMĚR"),
-		HORIZONTAL_ALIGNMENT_CENTER, w, 16, COL_INK)
+	var title: String = TranslationServer.translate("ELEKTROMĚR")
+	c.draw_string(font, Vector2(x, y), title, HORIZONTAL_ALIGNMENT_CENTER, w,
+		PanelDrawing.fit_size(font, title, w, 16, 10), COL_INK)
 	# LCD counter
 	var lcd: Rect2 = Rect2(x, y + 10.0, w, 44.0)
 	var lcd_style: StyleBoxFlat = StyleBoxFlat.new()
@@ -54,14 +55,17 @@ static func draw(c: Control, r: Rect2, font: Font, kwh: float, power_w: float, c
 	c.draw_string(font, Vector2(lcd.position.x, lcd.get_center().y + size * 0.35), digits,
 		HORIZONTAL_ALIGNMENT_CENTER, lcd.size.x, size, COL_LCD_INK)
 	y = lcd.end.y + 20.0
+	var kwh_w: float = font.get_string_size("kWh", HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	c.draw_string(font, Vector2(x, y), "kWh", HORIZONTAL_ALIGNMENT_RIGHT, w, 15, COL_MUTED)
 	# impulse LED with its label
 	var led: Vector2 = Vector2(x + 8.0, y - 5.0)
 	if led_on:
 		c.draw_circle(led, 11.0, Color(1.0, 0.2, 0.1, 0.35))
 	c.draw_circle(led, 6.0, COL_LED_ON if led_on else COL_LED_OFF)
-	c.draw_string(font, Vector2(x + 20.0, y), "%d imp/kWh" % int(IMPULSES_PER_KWH),
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COL_MUTED)
+	var imp: String = "%d imp/kWh" % int(IMPULSES_PER_KWH)
+	var imp_room: float = w - 20.0 - kwh_w - 6.0  # between the LED and "kWh"
+	c.draw_string(font, Vector2(x + 20.0, y), imp, HORIZONTAL_ALIGNMENT_LEFT, -1,
+		PanelDrawing.fit_size(font, imp, imp_room, 13, 8), COL_MUTED)
 	y += 26.0
 	c.draw_string(font, Vector2(x, y), "%s W" % _cz(roundf(power_w), 0), HORIZONTAL_ALIGNMENT_CENTER, w, 20, COL_INK)
 	y += 22.0

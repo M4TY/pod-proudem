@@ -10,7 +10,7 @@ const BG_COLOR: Color = Color(0.08, 0.09, 0.11)
 const ACCENT: Color = Color(1.0, 0.78, 0.15)
 const COL_MUTED: Color = Color(0.68, 0.7, 0.74)
 const COL_DONE: Color = Color(0.45, 0.9, 0.5)
-const CARD_SIZE: Vector2 = Vector2(520, 290)
+const CARD_SIZE: Vector2 = Vector2(460, 290)  # three per row also on a laptop (1600 px logical width)
 const BUTTON_H: int = 64
 
 var _grid: GridContainer

@@ -52,8 +52,8 @@ func setup(ctl_: EditorController) -> void:
 
 func _action(text: String, on_press: Callable) -> Button:
 	var b: Button = Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(130, BUTTON_HEIGHT)
+	b.text = " " + text + " "  # a little room around the text
+	b.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)  # as wide as the text: the bar must fit a laptop screen
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(on_press)
 	add_child(b)

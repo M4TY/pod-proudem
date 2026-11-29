@@ -90,12 +90,12 @@ static func draw_rail(c: Control, rail: Rect2) -> void:
 ## One DIN device. kind: main_switch / rcd / rcbo / breaker. `rating_print` is the small rating text
 ## ("40 A", "30 mA", ...). Returns nothing; the lever and test button rects come from the caller.
 static func draw_module(c: Control, font: Font, r: Rect2, lever: Rect2, test: Rect2, kind: String,
-		label: String, rating_print: String, closed: bool, lever_hot: bool, test_hot: bool) -> void:
+		label: String, rating_print: String, closed: bool, lever_hot: bool, test_hot: bool, label_room: float = 16.0) -> void:
 	c.draw_style_box(box(COL_BODY, COL_BODY_EDGE, 2, 5), r)
 	# raised front face between the two terminal shoulders
 	var face: Rect2 = Rect2(r.position.x + 5.0, r.position.y + 30.0, r.size.x - 10.0, r.size.y - 36.0)
 	c.draw_style_box(box(COL_FACE, Color(0.8, 0.8, 0.79), 1, 4), face)
-	var fs: int = fit_size(font, label, r.size.x - 58.0, LABEL_SIZE, LABEL_MIN_SIZE)
+	var fs: int = fit_size(font, label, r.size.x - label_room, LABEL_SIZE, LABEL_MIN_SIZE)
 	c.draw_string(font, Vector2(r.get_center().x - text_w(font, label, fs) / 2.0, r.position.y + 22.0), label,
 		HORIZONTAL_ALIGNMENT_LEFT, -1, fs, COL_INK)
 	# rating print left of the lever when the device is wide enough

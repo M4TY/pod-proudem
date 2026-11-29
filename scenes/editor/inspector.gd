@@ -25,7 +25,7 @@ var _diag_checked_ms: int = 0
 
 func setup(ctl_: EditorController) -> void:
 	ctl = ctl_
-	custom_minimum_size = Vector2(380, 0)
+	custom_minimum_size = Vector2(330, 0)  # fits next to the plan on a laptop (1600 px logical)
 	var outer: VBoxContainer = VBoxContainer.new()
 	add_child(outer)
 	_content = VBoxContainer.new()
@@ -35,6 +35,7 @@ func setup(ctl_: EditorController) -> void:
 	outer.add_child(HSeparator.new())
 	_price = Label.new()
 	_price.add_theme_font_size_override("font_size", TITLE_SIZE)
+	_price.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART  # never wider than the column (laptop screens)
 	outer.add_child(_price)
 
 
@@ -208,6 +209,7 @@ func _wrapped(text: String, fs: int, col: Color) -> Label:
 func _appliance_picker(d: PlacedDevice) -> void:
 	var ob: OptionButton = OptionButton.new()
 	ob.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)
+	ob.clip_text = true  # long appliance names must not widen the column
 	ob.focus_mode = Control.FOCUS_NONE
 	var ids: Array[String] = [""]
 	ob.add_item(tr("— nic —"))
