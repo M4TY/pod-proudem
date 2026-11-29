@@ -74,7 +74,7 @@ func _layout_rows(points: Array[Dictionary]) -> void:
 		var in_row: int = mini(POINT_ROW_SIZE, ids.size() - r * POINT_ROW_SIZE)
 		for i: int in in_row:
 			var id: String = ids[r * POINT_ROW_SIZE + i]
-			var pos: Vector2 = Vector2((i + 1.0) / (in_row + 1.0), 0.12 + 0.16 * r)
+			var pos: Vector2 = Vector2((i + 1.0) / (in_row + 1.0), 0.16 + 0.17 * r)  # room above for WAGO tags
 			points.append(_device_point(id, pos))
 
 

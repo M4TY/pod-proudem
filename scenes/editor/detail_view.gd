@@ -666,6 +666,8 @@ func _build_geometry() -> void:
 			var ty: float = band.x - 8.0 - TERM_H / 2.0 if is_in else band.y + 8.0 + TERM_H / 2.0
 			rect = _centered(Vector2(tx, ty), Vector2(maxf(TERM_MIN_W, step - TERM_GAP), TERM_H))
 			edge = "top" if is_in else "bottom"
+		elif kind == "wago":  # one slot ~36 px wide, wires enter from below
+			rect = _centered(c, Vector2(maxf(POINT_MIN_W, 44.0 * int(p["capacity"]) + 16.0), POINT_H + 24.0))
 		else:
 			rect = _centered(c, Vector2(maxf(POINT_MIN_W, _text_w(font, _short(p), LABEL_SIZE) + 28.0), POINT_H))
 		_points[id] = {"rect": rect, "edge": edge, "p": p}
@@ -762,6 +764,8 @@ func _anchor(point_id: String, k: int, count: int, toward: Vector2) -> Array:
 	var info: Dictionary = _points[point_id]
 	var r: Rect2 = info["rect"]
 	var f: float = (k + 1.0) / (count + 1.0)
+	if info["p"]["kind"] == "wago":  # each wire goes into its own slot of the WAGO
+		f = WagoDrawing.slot_fraction(k, int(info["p"]["capacity"]))
 	match info["edge"]:
 		"top":
 			return [Vector2(r.position.x + r.size.x * f, r.position.y), Vector2.UP]
@@ -1229,6 +1233,8 @@ func _draw_points(hov: Dictionary) -> void:
 			c.draw_style_box(_box_style(Color(0, 0, 0, 0), COL_HOVER, 3, 10), r.grow(5.0))
 		if p["kind"] == "bar":
 			_draw_bar(font, p, r, live)
+		elif p["kind"] == "wago":
+			WagoDrawing.draw(c, font, r, str(info["edge"]), cap, used, live, selecting and full)
 		else:
 			var fill: Color = COL_TERMINAL
 			if p["kind"] == "wago":
