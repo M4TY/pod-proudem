@@ -115,3 +115,15 @@ func test_new_installation_resets_meter_after_build() -> void:
 	ctl.new_installation()
 	assert_eq(ctl.meter_kwh, 0.0)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ctl.backup_path))
+
+
+func test_meter_drawing_counter_text() -> void:
+	assert_eq(MeterDrawing.counter_text(0.0), "00000,000")
+	assert_eq(MeterDrawing.counter_text(12.3456), "00012,346")
+	assert_eq(MeterDrawing.counter_text(123456.0), "99999,999", "clamped to five digits")
+
+
+func test_meter_drawing_impulses() -> void:
+	assert_eq(MeterDrawing.impulses(0.0), 0)
+	assert_eq(MeterDrawing.impulses(0.0015), 1, "1000 imp/kWh: one impulse per Wh")
+	assert_eq(MeterDrawing.impulses(2.0), 2000)

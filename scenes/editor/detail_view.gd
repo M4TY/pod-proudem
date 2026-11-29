@@ -72,7 +72,8 @@ var hover_enabled: bool = true  # off for --shot so the real mouse position does
 var _device: String = ""
 var _epoch: int = 0  # ctl.model_epoch the controller state belongs to
 var _title: Label
-var _kwh_label: Label
+var _meter_impulses: int = -1  # impulse count seen last frame; growth flashes the LED
+var _meter_flash_ms: int = -100000  # Time.get_ticks_msec() of the last impulse
 var _hint: Label
 var _menu: VBoxContainer
 var _canvas: Control
@@ -127,9 +128,6 @@ func setup(ctl_: EditorController) -> void:
 	_title = Label.new()
 	_title.add_theme_font_size_override("font_size", TITLE_SIZE)
 	header.add_child(_title)
-	_kwh_label = Label.new()
-	_kwh_label.add_theme_font_size_override("font_size", 22)
-	header.add_child(_kwh_label)
 	_hint = Label.new()
 	_hint.text = tr("Klikni na konec vodiče dole, pak na svorku = zapojit. Klik na zapojený konec = odpojit.")
 	_hint.add_theme_font_size_override("font_size", 18)
@@ -246,8 +244,6 @@ func refresh() -> void:
 		_epoch = ctl.model_epoch
 		return
 	ensure_controller()
-	_kwh_label.visible = _device == Installation.PANEL_ID
-	_kwh_label.text = ctl.meter_text()
 	if _epoch != ctl.model_epoch:  # undo/redo/load: probes and a half-chosen wire end may point nowhere
 		_epoch = ctl.model_epoch
 		dc.clear_probes()
@@ -806,6 +802,7 @@ func _draw_canvas() -> void:
 	c.draw_style_box(_box_style(COL_CANVAS, COL_BORDER, 0, 6), Rect2(Vector2.ZERO, c.size))
 	if _is_panel():
 		_draw_rail()
+		_draw_meter()
 	_draw_links()  # also places the jumper caps, so hover is resolved after it
 	var hov: Dictionary = _hit(_mouse) if hover_enabled else {}
 	if _is_panel():
@@ -825,6 +822,20 @@ func _box_style(fill: Color, border: Color, bw: int, radius: int) -> StyleBoxFla
 	sb.set_corner_radius_all(radius)
 	sb.anti_aliasing = true
 	return sb
+
+
+## The house electricity meter, left under the supply terminals (clear of the rail and the bars).
+func _draw_meter() -> void:
+	var imp: int = MeterDrawing.impulses(ctl.meter_kwh)
+	var now: int = Time.get_ticks_msec()
+	if _meter_impulses >= 0 and imp > _meter_impulses:
+		_meter_flash_ms = now
+	_meter_impulses = imp
+	var area: Vector2 = _plan_area()
+	var w: float = clampf(area.x * 0.12 - 24.0, 120.0, MeterDrawing.WIDTH)
+	var r: Rect2 = Rect2(14.0, area.y * 0.22 + 46.0, w, MeterDrawing.height())
+	MeterDrawing.draw(_canvas, r, _canvas.get_theme_default_font(), ctl.meter_kwh, ctl.meter_power(),
+		ctl.meter_cost(), now - _meter_flash_ms < MeterDrawing.LED_ON_MS)
 
 
 func _draw_rail() -> void:
