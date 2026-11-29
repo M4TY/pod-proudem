@@ -357,6 +357,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	var k: InputEventKey = event
 	if k.echo:
 		return
+	# typing in a text field (label on the cover, room name): no shortcut may act, not even
+	# the Space release that the field lets through
+	var focus: Control = get_viewport().gui_get_focus_owner()
+	if focus is LineEdit or focus is TextEdit:
+		return
 	if _picker.visible:
 		if k.pressed and k.keycode == KEY_ESCAPE:
 			_picker.visible = false
@@ -375,8 +380,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			plan.space_held = true
 			plan.space_panned = false
 		else:
+			var was_held: bool = plan.space_held
 			plan.space_held = false
-			if not plan.space_panned:
+			if was_held and not plan.space_panned:  # only a press this screen saw toggles pause
 				ctl.paused = not ctl.paused
 		get_viewport().set_input_as_handled()
 		return
