@@ -72,8 +72,8 @@ static func _circuit_of(ctl: EditorController, device_id: String) -> String:
 
 
 ## Protections the phase really flows through from the supply to `point` (closed contacts only):
-## {"found": bool, "breaker": first breaker or RCBO DIN id, "rcd": first RCD or RCBO DIN id} ("" when none).
-## Does not sync the simulation; call ctl.sync() first.
+## {"found": bool, "breaker": breaker or RCBO nearest the point, "rcd": RCD or RCBO nearest the point}
+## ("" when none). Does not sync the simulation; call ctl.sync() first.
 static func phase_protections(ctl: EditorController, point: String) -> Dictionary:
 	var out: Dictionary = {"found": false, "breaker": "", "rcd": ""}
 	var r: Dictionary = _search(_graph(ctl, true), SUPPLY_L, point, false, [], false)
@@ -83,11 +83,25 @@ static func phase_protections(ctl: EditorController, point: String) -> Dictionar
 	for e: Dictionary in r["path"]:
 		var el: String = str(e["el"])
 		var is_rcbo: bool = e["kind"] == Kind.BREAKER and _din_kind(ctl, el) == "rcbo"
-		if e["kind"] == Kind.BREAKER and str(out["breaker"]).is_empty():
+		if e["kind"] == Kind.BREAKER:
 			out["breaker"] = el
-		if (e["kind"] == Kind.RCD or is_rcbo) and str(out["rcd"]).is_empty():
+		if e["kind"] == Kind.RCD or is_rcbo:
 			out["rcd"] = el
 	return out
+
+
+## What conductor system a point is wired to, over conductors, connections and closed switch contacts:
+## "pe" (the PE bar), "l" (the phase, through closed DIN contacts), "n" (the N bar) or "" (none of them).
+## Does not sync the simulation; call ctl.sync() first.
+static func conductor_of(ctl: EditorController, point: String) -> String:
+	var local: Dictionary = _graph(ctl, false)
+	if point == BAR_PE or _search(local, BAR_PE, point, false, [])["found"]:
+		return "pe"
+	if _search(_graph(ctl, true), SUPPLY_L, point, false, [])["found"]:
+		return "l"
+	if point == BAR_N or _search(local, BAR_N, point, false, [BAR_PE])["found"]:
+		return "n"
+	return ""
 
 
 ## What a breaker feeds, found topologically: the component of its output over every conductor,

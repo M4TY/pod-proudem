@@ -5,6 +5,7 @@ extends RefCounted
 ## "pass": bool and "verdict": String. Points are device points or conductor ends, as for Instruments.
 
 const LOOP_TEST_R: float = SimConstants.LOOP_TEST_R
+const INSULATION_TEST_VOLTAGE: float = SimConstants.INSULATION_TEST_VOLTAGE
 const INSULATION_MIN: float = SimConstants.INSULATION_MIN
 const INSULATION_OPEN: float = SimConstants.INSULATION_OPEN
 const RCD_TEST_CURRENT: float = SimConstants.RCD_TEST_CURRENT
@@ -17,7 +18,7 @@ const INSULATION_OPEN_TEXT: String = "> 999 MΩ"
 
 
 ## Loop impedance between `l_point` and `pe_point`: the voltage drop under a LOOP_TEST_R load on a
-## copy of the live circuit gives Zs, compared with what the first breaker on the phase path needs to
+## copy of the live circuit gives Zs, compared with what the breaker nearest the point on the phase path needs to
 ## trip magnetically (Zs * Ia <= U0).
 static func loop_impedance(ctl: EditorController, l_point: String, pe_point: String) -> Dictionary:
 	ctl.sync()
@@ -27,6 +28,13 @@ static func loop_impedance(ctl: EditorController, l_point: String, pe_point: Str
 		return _unsolved()
 	if not _is_live(ctl, base, l_point):
 		return _refusal(_tr("Bez napětí — smyčku změříš jen na zapnutém okruhu."))
+	match Diagnostics.conductor_of(ctl, pe_point):
+		"pe":
+			pass
+		"l", "n":
+			return _refusal(_tr("Druhý hrot je na fázi nebo nuláku — smyčku měř mezi L a ochranným vodičem, dej ho na PE."))
+		_:
+			return _refusal(_tr("PE není připojené — smyčku nelze změřit a ochrana před dotykem nefunguje."))
 	var u0: float = absf(base.voltage_between(l_point, pe_point))
 	if u0 < SimConstants.TESTER_THRESHOLD:
 		return _refusal(_tr("Mezi hroty není napětí — smyčku měř mezi fází a ochranným vodičem PE."))
@@ -133,7 +141,7 @@ static func _conducts(c: Circuit, a: String, b: String) -> bool:
 
 
 ## RCD test: injects RCD_TEST_CURRENT from `l_point` into `pe_point` on a copy of the live circuit;
-## when the first RCD on the phase path sees it as residual current, the real RCD trips.
+## when the nearest RCD on the phase path sees it as residual current, the real RCD trips.
 static func rcd_test(ctl: EditorController, l_point: String, pe_point: String) -> Dictionary:
 	ctl.sync()
 	var copy: Circuit = _live_copy(ctl)
@@ -165,7 +173,7 @@ static func rcd_test(ctl: EditorController, l_point: String, pe_point: String) -
 	var uc1: float = test.voltage_between(pe_point, earth)
 	var uc: float = absf(uc0 + (uc1 - uc0) * k)
 	var rcd: Rcd = ctl.sim.circuit.get_element(rcd_id) as Rcd
-	if residual < rcd.residual_a:
+	if residual < rcd.residual_a * (1.0 - SimConstants.RCD_RESIDUAL_TOLERANCE):
 		var back: String = _tr("Nevybavil — testovací proud se vrací přes chránič (PE spojené s N za chráničem?).")
 		return _with_touch(_result(true, 0.0, back, "", false, back), uc)
 	if uc > TOUCH_VOLTAGE_LIMIT:

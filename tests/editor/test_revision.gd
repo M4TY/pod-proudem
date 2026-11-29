@@ -70,6 +70,53 @@ func test_loop_fails_on_long_thin_circuit() -> void:
 	assert_true(str(r["verdict"]).contains("nevypnul"), r["verdict"])
 
 
+func test_loop_without_pe() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var k1: String = setup[1]
+	for end: String in ctl.inst.connections.keys():
+		if ctl.inst.connections[end] == k1 + "/PE":
+			ctl.inst.disconnect_wire(end)
+	ctl.tick(0.1)
+	var r: Dictionary = Revision.loop_impedance(ctl, k1 + "/L", k1 + "/PE")
+	assert_true(not r["ok"], str(r))
+	assert_true(not r["pass"], str(r))
+	assert_true(str(r["text"]).contains("PE není připojené"), r["text"])
+	assert_true(not str(r["verdict"]).contains("chránič"), r["verdict"])
+
+
+func test_loop_second_probe_on_n_refused() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var k1: String = setup[1]
+	var r: Dictionary = Revision.loop_impedance(ctl, k1 + "/L", k1 + "/N")
+	assert_true(not r["ok"], str(r))
+	assert_true(str(r["text"]).contains("na PE"), r["text"])
+
+
+func test_loop_assesses_nearest_breaker() -> void:
+	var ctl: EditorController = _installed()[0]
+	var inst: Installation = ctl.inst
+	var p: String = Installation.PANEL_ID + "/"
+	var b32: String = inst.add_din("breaker_b32")
+	var b16: String = inst.add_din("breaker_b16")
+	for link: Array in [[p + "hv1/L_out", p + b32 + "/in"], [p + b32 + "/out", p + b16 + "/in"]]:
+		var j: String = inst.add_jumper(Catalog.COLOR_L)
+		assert_eq(inst.connect_wire(j + "/a", link[0]), "")
+		assert_eq(inst.connect_wire(j + "/b", link[1]), "")
+	var s: String = inst.add_device("socket", Vector2(4.2, 0.0))
+	assert_true(not s.is_empty(), "socket placed")
+	var c: String = inst.add_cable("cyky_3x2_5", Installation.PANEL_ID, s, PackedVector2Array())
+	for pair: Array in [[c + ".L/a", p + b16 + "/out"], [c + ".N/a", p + "hv1/N_out"], [c + ".PE/a", p + "bar.PE"],
+			[c + ".L/b", s + "/L"], [c + ".N/b", s + "/N"], [c + ".PE/b", s + "/PE"]]:
+		assert_eq(inst.connect_wire(pair[0], pair[1]), "")
+	ctl.tick(0.1)
+	var r: Dictionary = Revision.loop_impedance(ctl, s + "/L", s + "/PE")
+	assert_true(r["ok"], str(r))
+	assert_true(str(r["verdict"]).contains("B16"), r["verdict"])
+	assert_true(not str(r["verdict"]).contains("B32"), r["verdict"])
+
+
 func test_loop_refuses_dead() -> void:
 	var setup: Array = _installed()
 	var ctl: EditorController = setup[0]
