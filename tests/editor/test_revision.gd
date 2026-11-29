@@ -99,6 +99,53 @@ func test_insulation_ok_and_faulty() -> void:
 	assert_true(float(bad["value"]) < Revision.INSULATION_MIN)
 
 
+func test_insulation_healthy_appliance_passes() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var k1: String = setup[1]
+	ctl.set_appliance(k1, "kettle")
+	ctl.tick(0.1)
+	ctl.toggle_din("b16_1")
+	ctl.tick(0.1)
+	var r: Dictionary = Revision.insulation(ctl, k1 + "/L", k1 + "/PE")
+	assert_true(r["ok"], str(r))
+	assert_true(r["pass"], str(r))
+	assert_eq(r["text"], "> 999 MΩ")
+
+
+func test_insulation_faulty_reads_fault_resistance() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var k1: String = setup[1]
+	ctl.toggle_din("b16_1")
+	ctl.tick(0.1)
+	ctl.set_appliance(k1, "washer_faulty")
+	ctl.tick(0.1)
+	var r: Dictionary = Revision.insulation(ctl, k1 + "/L", k1 + "/PE")
+	assert_true(not r["pass"], str(r))
+	assert_near(float(r["value"]), 2000.0, 50.0, str(r))
+
+
+func test_insulation_neutral_on_pe_bar_fails() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var k1: String = setup[1]
+	ctl.toggle_din("b16_1")
+	ctl.tick(0.1)
+	var n_end: String = ""
+	for end: String in ctl.inst.connections:
+		if ctl.inst.connections[end] == "panel/bar.N" and ctl.inst.connections.get(end.trim_suffix("/a") + "/b", "") == k1 + "/N":
+			n_end = end
+	assert_true(not n_end.is_empty(), "kitchen feed N core found")
+	ctl.inst.disconnect_wire(n_end)
+	assert_eq(ctl.inst.connect_wire(n_end, "panel/bar.PE"), "")
+	ctl.tick(0.1)
+	var r: Dictionary = Revision.insulation(ctl, k1 + "/N", k1 + "/PE")
+	assert_true(r["ok"], str(r))
+	assert_true(not r["pass"], str(r))
+	assert_true(float(r["value"]) < 1.0, str(r))
+
+
 func test_insulation_refuses_live() -> void:
 	var setup: Array = _installed()
 	var ctl: EditorController = setup[0]
@@ -170,4 +217,24 @@ func test_rcd_test_rcbo() -> void:
 	assert_true(not _rcd_closed(ctl, rb), "RCBO tripped")
 	assert_true(_rcd_closed(ctl, "fi1"), "main RCD holds")
 	assert_true(_has_rcd_trip(ctl, rb))
+	assert_true(not _has_rcd_trip(ctl, "fi1"))
+
+
+func test_rcd_test_current_returns_through_rcd() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var k1: String = setup[1]
+	var pe_end: String = ""
+	for end: String in ctl.inst.connections:
+		if ctl.inst.connections[end] == "panel/bar.PE" and ctl.inst.connections.get(end.trim_suffix("/a") + "/b", "") == k1 + "/PE":
+			pe_end = end
+	assert_true(not pe_end.is_empty(), "kitchen feed PE core found")
+	ctl.inst.disconnect_wire(pe_end)
+	assert_eq(ctl.inst.connect_wire(pe_end, "panel/bar.N"), "")
+	ctl.tick(0.1)
+	var r: Dictionary = Revision.rcd_test(ctl, k1 + "/L", k1 + "/PE")
+	assert_true(r["ok"], str(r))
+	assert_true(not r["pass"], str(r))
+	assert_true(str(r["text"]).contains("vrací přes chránič"), r["text"])
+	assert_true(_rcd_closed(ctl, "fi1"), "RCD stays on")
 	assert_true(not _has_rcd_trip(ctl, "fi1"))

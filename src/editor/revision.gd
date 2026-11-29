@@ -5,8 +5,8 @@ extends RefCounted
 ## "pass": bool and "verdict": String. Points are device points or conductor ends, as for Instruments.
 
 const LOOP_TEST_R: float = SimConstants.LOOP_TEST_R
-const INSULATION_TEST_VOLTAGE: float = SimConstants.INSULATION_TEST_VOLTAGE
 const INSULATION_MIN: float = SimConstants.INSULATION_MIN
+const INSULATION_OPEN: float = SimConstants.INSULATION_OPEN
 const RCD_TEST_CURRENT: float = SimConstants.RCD_TEST_CURRENT
 const RCD_TRIP_TIME: float = SimConstants.RCD_TRIP_TIME
 const TOUCH_VOLTAGE_LIMIT: float = SimConstants.TOUCH_VOLTAGE_LIMIT
@@ -58,19 +58,78 @@ static func loop_impedance(ctl: EditorController, l_point: String, pe_point: Str
 
 
 ## Insulation resistance between `point` and `pe_point` with the circuit dead (refused under voltage,
-## like the ohmmeter); shown in MΩ.
+## like the ohmmeter); shown in MΩ. The installation is isolated the way a revision technician does it:
+## no supply and no earth paths, appliances and lights out of the circuit (their insulation faults stay),
+## main switch poles and every RCD (also the RCD part of an RCBO) open.
 static func insulation(ctl: EditorController, point: String, pe_point: String) -> Dictionary:
 	if not Instruments.ohm_refusal(ctl, point, pe_point).is_empty():
 		var live: String = _tr("Izolaci měř jen bez napětí — vypni jistič.")
 		return _result(false, 0.0, _tr("Pod napětím!"), live, false, live)
-	var m: Dictionary = Instruments.ohmmeter(ctl, point, pe_point)
-	if not bool(m["ok"]):
-		return _result(false, 0.0, m["text"], m["note"], false, m["note"])
-	var r: float = float(m["value"])
+	var r: float = _insulation_r(ctl, point, pe_point)
+	if is_nan(r):
+		return _unsolved()
 	var good: bool = r >= INSULATION_MIN
 	var verdict: String = _tr("Izolace v pořádku (min. 1 MΩ).") if good \
 		else _tr("Izolace je špatná — mezi fází a PE něco vede (vadný spotřebič?).")
 	return _result(true, r, format_megaohm(r), "", good, verdict)
+
+
+## Resistance between the two points on the isolated copy; INF when nothing conducts, NAN on solver failure.
+static func _insulation_r(ctl: EditorController, a: String, b: String) -> float:
+	var copy: Circuit = CircuitBuilder.build(ctl.inst)
+	Simulator.copy_state(ctl.sim.circuit, copy)
+	var main_poles: Array[String] = []
+	for dn: Dictionary in (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+		if str(Catalog.din(dn["type"]).get("kind", "")) == "main_switch":
+			main_poles.append(str(dn["id"]) + ".l")
+			main_poles.append(str(dn["id"]) + ".n")
+	for e: Element in copy.elements.duplicate():
+		if e is GridSource or e is Load or e.terminals().has(SimConstants.EARTH) or e.terminals().has(SimConstants.LOCAL_EARTH):
+			copy.remove(e.id)
+		elif e is Rcd:
+			(e as Rcd).closed = false
+		elif main_poles.has(e.id):
+			(e as SwitchElement).state[0] = false
+	# topology first: the solver's tiny GMIN leakage must not read as a finite resistance
+	if not _conducts(copy, a, b):
+		return INF
+	if copy.node_of(a) == copy.node_of(b):
+		return 0.0
+	copy.add(Instruments.OhmSource.new(a))
+	copy.connect_terminals(b, SimConstants.EARTH)
+	var res: Solution = MnaSolver.solve(copy)
+	if not res.ok:
+		return NAN
+	var i: float = absf(res.current(Instruments.OHM_SOURCE_KEY))
+	var r: float = INF if i <= 0.0 else SimConstants.OHM_TEST_VOLTAGE / i
+	return INF if r > INSULATION_OPEN else r
+
+
+## A path of circuit branches joins the two points.
+static func _conducts(c: Circuit, a: String, b: String) -> bool:
+	var adj: Dictionary = {}
+	for e: Element in c.elements:
+		for br: Branch in e.branches():
+			var na: String = c.node_of(br.a)
+			var nb: String = c.node_of(br.b)
+			if not adj.has(na):
+				adj[na] = []
+			if not adj.has(nb):
+				adj[nb] = []
+			(adj[na] as Array).append(nb)
+			(adj[nb] as Array).append(na)
+	var goal: String = c.node_of(b)
+	var seen: Dictionary = {c.node_of(a): true}
+	var queue: Array[String] = [c.node_of(a)]
+	while not queue.is_empty():
+		var n: String = queue.pop_back()
+		if n == goal:
+			return true
+		for m: String in adj.get(n, []):
+			if not seen.has(m):
+				seen[m] = true
+				queue.append(m)
+	return false
 
 
 ## RCD test: injects RCD_TEST_CURRENT from `l_point` into `pe_point` on a copy of the live circuit;
@@ -123,7 +182,7 @@ static func rcd_test(ctl: EditorController, l_point: String, pe_point: String) -
 
 ## Insulation resistance in MΩ; "> 999 MΩ" when open, small values in kΩ/Ω.
 static func format_megaohm(r: float) -> String:
-	if is_inf(r) or r >= 999.0e6:
+	if is_inf(r) or r > INSULATION_OPEN:
 		return INSULATION_OPEN_TEXT
 	if r < 10.0e3:
 		return Instruments.format_resistance(r)
