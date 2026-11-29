@@ -60,3 +60,17 @@ func test_advance_heat_trips_and_reclose_keeps_heat() -> void:
 	b.reclose()
 	assert_true(b.closed)
 	assert_true(b.heat > 0.0)
+
+
+func test_c_curve_holds_at_six_times() -> void:
+	var b := Breaker.new("b", 16.0, SimConstants.BREAKER_MAGNETIC_MULT_C)
+	b.current = 100.0
+	assert_true(not b.check_magnetic())
+	b.current = 160.0
+	assert_true(b.check_magnetic())
+
+
+func test_b_curve_trips_at_six_times() -> void:
+	var b := _b16()
+	b.current = 100.0
+	assert_true(b.check_magnetic())

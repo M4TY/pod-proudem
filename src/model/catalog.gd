@@ -28,15 +28,25 @@ const _DEVICES: Dictionary = {
 }
 
 const _DIN: Dictionary = {
-	"main_switch": {"name": "Hlavní vypínač 2P 40 A", "terminals": ["L_in", "L_out", "N_in", "N_out"], "price": 250.0, "prefix": "hv", "rating": 40.0},
-	"rcd": {"name": "Chránič 2P 40 A/30 mA", "terminals": ["L_in", "L_out", "N_in", "N_out"], "price": 900.0, "prefix": "fi", "rating": 40.0},
-	"breaker_b10": {"name": "Jistič B10", "terminals": ["in", "out"], "price": 120.0, "prefix": "b10_", "rating": 10.0},
-	"breaker_b16": {"name": "Jistič B16", "terminals": ["in", "out"], "price": 120.0, "prefix": "b16_", "rating": 16.0},
+	"main_switch": {"name": "Hlavní vypínač 2P 40 A", "terminals": ["L_in", "L_out", "N_in", "N_out"], "price": 250.0, "prefix": "hv", "rating": 40.0, "kind": "main_switch", "modules": 2},
+	"rcd": {"name": "Chránič 2P 40 A/30 mA", "terminals": ["L_in", "L_out", "N_in", "N_out"], "price": 900.0, "prefix": "fi", "rating": 40.0, "kind": "rcd", "modules": 2},
+	"breaker_b6": {"name": "Jistič B6", "terminals": ["in", "out"], "price": 120.0, "prefix": "b6_", "rating": 6.0, "kind": "breaker", "modules": 1, "curve": "B"},
+	"breaker_b10": {"name": "Jistič B10", "terminals": ["in", "out"], "price": 120.0, "prefix": "b10_", "rating": 10.0, "kind": "breaker", "modules": 1, "curve": "B"},
+	"breaker_b13": {"name": "Jistič B13", "terminals": ["in", "out"], "price": 120.0, "prefix": "b13_", "rating": 13.0, "kind": "breaker", "modules": 1, "curve": "B"},
+	"breaker_b16": {"name": "Jistič B16", "terminals": ["in", "out"], "price": 120.0, "prefix": "b16_", "rating": 16.0, "kind": "breaker", "modules": 1, "curve": "B"},
+	"breaker_b20": {"name": "Jistič B20", "terminals": ["in", "out"], "price": 120.0, "prefix": "b20_", "rating": 20.0, "kind": "breaker", "modules": 1, "curve": "B"},
+	"breaker_b25": {"name": "Jistič B25", "terminals": ["in", "out"], "price": 120.0, "prefix": "b25_", "rating": 25.0, "kind": "breaker", "modules": 1, "curve": "B"},
+	"breaker_b32": {"name": "Jistič B32", "terminals": ["in", "out"], "price": 120.0, "prefix": "b32_", "rating": 32.0, "kind": "breaker", "modules": 1, "curve": "B"},
+	"breaker_c10": {"name": "Jistič C10", "terminals": ["in", "out"], "price": 150.0, "prefix": "c10_", "rating": 10.0, "kind": "breaker", "modules": 1, "curve": "C"},
+	"breaker_c16": {"name": "Jistič C16", "terminals": ["in", "out"], "price": 150.0, "prefix": "c16_", "rating": 16.0, "kind": "breaker", "modules": 1, "curve": "C"},
+	"breaker_c20": {"name": "Jistič C20", "terminals": ["in", "out"], "price": 150.0, "prefix": "c20_", "rating": 20.0, "kind": "breaker", "modules": 1, "curve": "C"},
 }
 
 const _CABLES: Dictionary = {
 	"cyky_3x1_5": {"name": "CYKY-J 3x1,5", "section": 1.5, "colors": [0, 1, 2], "price_per_m": 25.0},
 	"cyky_3x2_5": {"name": "CYKY-J 3x2,5", "section": 2.5, "colors": [0, 1, 2], "price_per_m": 40.0},
+	"cyky_3x4": {"name": "CYKY-J 3x4", "section": 4.0, "colors": [0, 1, 2], "price_per_m": 65.0},
+	"cyky_3x6": {"name": "CYKY-J 3x6", "section": 6.0, "colors": [0, 1, 2], "price_per_m": 95.0},
 	"cyky_4x1_5": {"name": "CYKY-J 4x1,5", "section": 1.5, "colors": [0, 1, 3, 4], "price_per_m": 35.0},
 }
 
@@ -81,6 +91,30 @@ static func din(type_id: String) -> Dictionary:
 	var out: Dictionary = _translated(_DIN[type_id])
 	out["terminals"] = _strings(_DIN[type_id]["terminals"])
 	return out
+
+
+## DIN types of one kind in catalog order (breakers: B6..B32, then C10..C20).
+static func din_types(kind: String) -> Array[String]:
+	var out: Array[String] = []
+	for t: String in _DIN:
+		if _DIN[t]["kind"] == kind:
+			out.append(t)
+	return out
+
+
+## Short per-module label: "B16", "C10", "FI", "HV".
+static func din_short(type_id: String) -> String:
+	if not _DIN.has(type_id):
+		return type_id
+	var d: Dictionary = _DIN[type_id]
+	match str(d["kind"]):
+		"main_switch":
+			return TranslationServer.translate("HV")
+		"rcd":
+			return TranslationServer.translate("FI")
+		"breaker":
+			return "%s%d" % [d["curve"], int(d["rating"])]
+	return type_id
 
 
 static func cable(type_id: String) -> Dictionary:

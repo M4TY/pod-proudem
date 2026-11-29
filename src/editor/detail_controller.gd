@@ -119,16 +119,12 @@ func _layout_panel(points: Array[Dictionary], din: Array[Dictionary]) -> void:
 
 
 func _din_label(type_id: String) -> String:
-	match type_id:
+	match str(Catalog.din(type_id).get("kind", "")):
 		"main_switch":
 			return tr("Hlavní vypínač")
 		"rcd":
 			return tr("Chránič")
-		"breaker_b10":
-			return "B10"
-		"breaker_b16":
-			return "B16"
-	return type_id
+	return Catalog.din_short(type_id)
 
 
 func _layout_ends() -> Array[Dictionary]:

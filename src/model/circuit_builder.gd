@@ -61,7 +61,7 @@ static func _add_panel(c: Circuit, d: PlacedDevice) -> void:
 	for dn: Dictionary in d.din:
 		var id: String = dn["id"]
 		var p: String = d.id + "/" + id + "/"
-		match dn["type"]:
+		match _kind(dn):
 			"main_switch":
 				for pole: String in ["l", "n"]:
 					var sw: SwitchElement = SwitchElement.new(id + "." + pole, SwitchElement.Kind.SINGLE_1)
@@ -75,11 +75,17 @@ static func _add_panel(c: Circuit, d: PlacedDevice) -> void:
 				c.add(rcd)
 				for t: String in Catalog.din("rcd")["terminals"]:
 					c.connect_terminals(p + t, id + "." + t)
-			"breaker_b10", "breaker_b16":
-				var b: Breaker = Breaker.new(id, float(Catalog.din(dn["type"])["rating"]))
+			"breaker":
+				var spec: Dictionary = Catalog.din(dn["type"])
+				var mult: float = SimConstants.BREAKER_MAGNETIC_MULT_C if spec["curve"] == "C" else SimConstants.BREAKER_MAGNETIC_MULT
+				var b: Breaker = Breaker.new(id, float(spec["rating"]), mult)
 				c.add(b)
 				c.connect_terminals(p + "in", b.id + ".in")
 				c.connect_terminals(p + "out", b.id + ".out")
+
+
+static func _kind(dn: Dictionary) -> String:
+	return str(Catalog.din(dn["type"]).get("kind", ""))
 
 
 ## Human-readable (Czech) name of a simulation element id, for events and messages.
@@ -88,10 +94,10 @@ static func display_name(inst: Installation, sim_id: String) -> String:
 	if panel != null:
 		for dn: Dictionary in panel.din:
 			var did: String = dn["id"]
-			match dn["type"]:
-				"breaker_b10", "breaker_b16":
+			match _kind(dn):
+				"breaker":
 					if sim_id == did:
-						var base: String = _tr("Jistič B10") if dn["type"] == "breaker_b10" else _tr("Jistič B16")
+						var base: String = str(Catalog.din(dn["type"])["name"])
 						var rank: int = _din_rank(panel, dn)
 						return base if rank == 1 else "%s (%d)" % [base, rank]
 				"rcd":

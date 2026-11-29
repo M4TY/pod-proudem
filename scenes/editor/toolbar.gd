@@ -32,9 +32,13 @@ func setup(ctl_: EditorController) -> void:
 	_add(box, tr("Světlo"), EditorTool.Tool.PLACE, "light", "light")
 	_add(box, tr("Krabice"), EditorTool.Tool.PLACE, "junction_box", "junction_box")
 	_section(box, tr("Kabely"))
-	_add(box, tr("CYKY 3×1,5"), EditorTool.Tool.CABLE, "cyky_3x1_5", "cable3")
-	_add(box, tr("CYKY 3×2,5"), EditorTool.Tool.CABLE, "cyky_3x2_5", "cable3")
-	_add(box, tr("CYKY 4×1,5"), EditorTool.Tool.CABLE, "cyky_4x1_5", "cable4")
+	# cables share rows (two per row) so the whole palette fits without scrolling
+	for pair: Array in [[["3×1,5", "cyky_3x1_5", "cable3"], ["3×2,5", "cyky_3x2_5", "cable3"]], [["3×4", "cyky_3x4", "cable3"], ["3×6", "cyky_3x6", "cable3"]], [["4×1,5", "cyky_4x1_5", "cable4"]]]:
+		var crow: HBoxContainer = HBoxContainer.new()
+		crow.add_theme_constant_override("separation", 4)
+		box.add_child(crow)
+		for c: Array in pair:
+			_add(crow, tr(c[0]), EditorTool.Tool.CABLE, c[1], c[2], true)
 	box.add_child(HSeparator.new())
 	# clamp meter and delete share the last row so both stay visible without scrolling
 	var row: HBoxContainer = HBoxContainer.new()

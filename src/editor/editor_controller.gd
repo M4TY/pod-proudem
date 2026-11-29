@@ -561,7 +561,7 @@ func toggle_din(din_id: String) -> void:
 	var type: String = ""
 	for dn: Dictionary in panel.din:
 		if dn["id"] == din_id:
-			type = dn["type"]
+			type = str(Catalog.din(dn["type"]).get("kind", ""))
 	if type == "main_switch":
 		var l: SwitchElement = sim.circuit.get_element(din_id + ".l") as SwitchElement
 		var n: SwitchElement = sim.circuit.get_element(din_id + ".n") as SwitchElement

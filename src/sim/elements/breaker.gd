@@ -1,16 +1,18 @@
 class_name Breaker
 extends Element
-## Type B miniature circuit breaker with magnetic and thermal trip.
+## Miniature circuit breaker with magnetic and thermal trip.
 
 var rated_a: float
 var closed: bool = true
 var heat: float = 0.0
 var current: float = 0.0  # absolute branch current, A
+var magnetic_mult: float = SimConstants.BREAKER_MAGNETIC_MULT  # construction parameter (curve), not state
 
 
-func _init(id_: String, rated_a_: float) -> void:
+func _init(id_: String, rated_a_: float, magnetic_mult_: float = SimConstants.BREAKER_MAGNETIC_MULT) -> void:
 	id = id_
 	rated_a = rated_a_
+	magnetic_mult = magnetic_mult_
 
 
 func terminals() -> Array[String]:
@@ -32,7 +34,7 @@ func heat_ratio() -> float:
 
 
 func check_magnetic() -> bool:
-	return current >= SimConstants.BREAKER_MAGNETIC_MULT * rated_a
+	return current >= magnetic_mult * rated_a
 
 
 func advance_heat(dt: float) -> void:

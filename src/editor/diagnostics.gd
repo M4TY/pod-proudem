@@ -386,7 +386,7 @@ static func _graph(ctl: EditorController, with_din: bool) -> Dictionary:
 	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
 		var did: String = dn["id"]
 		var p: String = Installation.PANEL_ID + "/" + did + "/"
-		match dn["type"]:
+		match str(Catalog.din(dn["type"]).get("kind", "")):
 			"main_switch":
 				for pole: String in ["l", "n"]:
 					var pole_sw: SwitchElement = circuit.get_element(did + "." + pole) as SwitchElement
@@ -398,7 +398,7 @@ static func _graph(ctl: EditorController, with_din: bool) -> Dictionary:
 				if rcd != null:
 					_edge(g, p + "L_in", p + "L_out", not rcd.closed, did, Kind.RCD)
 					_edge(g, p + "N_in", p + "N_out", not rcd.closed, did, Kind.RCD)
-			"breaker_b10", "breaker_b16":
+			"breaker":
 				var b: Breaker = circuit.get_element(did) as Breaker
 				if b != null:
 					_edge(g, p + "in", p + "out", not b.closed, did, Kind.BREAKER)

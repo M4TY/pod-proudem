@@ -328,8 +328,8 @@ func _build_menu(d: PlacedDevice) -> void:
 		_menu_label(tr("Přidat přístroj:"))
 		_menu_button(tr("Hlavní vypínač"), func() -> void: dc.add_din("main_switch"))
 		_menu_button(tr("Chránič"), func() -> void: dc.add_din("rcd"))
-		_menu_button(tr("Jistič B10"), func() -> void: dc.add_din("breaker_b10"))
-		_menu_button(tr("Jistič B16"), func() -> void: dc.add_din("breaker_b16"))
+		_menu_breaker_row(tr("Jistič B:"), "B")
+		_menu_breaker_row(tr("Jistič C:"), "C")
 		_menu_label(tr("Přidat propojku:"))
 		_menu_button(tr("Propojka hnědá"), func() -> void: dc.add_jumper(Catalog.COLOR_L))
 		_menu_button(tr("Propojka modrá"), func() -> void: dc.add_jumper(Catalog.COLOR_N))
@@ -349,6 +349,31 @@ func _menu_label(text: String) -> void:
 	l.text = text
 	l.add_theme_color_override("font_color", COL_MUTED)
 	_menu.add_child(l)
+
+
+## Label plus one row of small side-by-side buttons, one per breaker of the given curve.
+func _menu_breaker_row(label: String, curve: String) -> void:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	var l: Label = Label.new()
+	l.text = label
+	l.add_theme_font_size_override("font_size", 20)
+	l.custom_minimum_size = Vector2(90, 0)
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(l)
+	for t: String in Catalog.din_types("breaker"):
+		if Catalog.din(t)["curve"] != curve:
+			continue
+		var b: Button = Button.new()
+		b.text = Catalog.din_short(t).trim_prefix(curve)
+		b.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size", 20)
+		b.tooltip_text = str(Catalog.din(t)["name"])
+		b.pressed.connect(func() -> void: dc.add_din(t))
+		row.add_child(b)
+	_menu.add_child(row)
 
 
 func _menu_button(text: String, fn: Callable) -> Button:
