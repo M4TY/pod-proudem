@@ -1,0 +1,81 @@
+extends TestCase
+
+
+func test_six_jobs_in_order() -> void:
+	assert_eq(JobCatalog.ids(), ["hall_light", "kitchen_sockets", "fix_tripping", "staircase", "fix_pe", "flat"] as Array[String])
+
+
+func test_job_fields() -> void:
+	for id: String in JobCatalog.ids():
+		var j: Dictionary = JobCatalog.job(id)
+		assert_true(j.has_all(["id", "title", "customer", "brief", "plan_id", "budget", "reward", "difficulty", "requirements"]), id)
+		assert_true(float(j["budget"]) > 0.0 and float(j["reward"]) > 0.0, id)
+		assert_true(not (j["requirements"] as Array).is_empty(), id)
+	assert_eq(JobCatalog.job("nope"), {})
+
+
+func test_start_states() -> void:
+	assert_eq(JobCatalog.start("hall_light").plan.to_dict(), FloorPlan.create(FloorPlan.PLAN_KITCHEN).to_dict())
+	assert_eq(JobCatalog.start("flat").plan.to_dict(), FloorPlan.create(FloorPlan.PLAN_FLAT).to_dict())
+	assert_true((JobCatalog.start("flat").devices[Installation.PANEL_ID] as PlacedDevice).din.is_empty(), "flat starts with an empty panel")
+	var broken: Installation = JobCatalog.start("fix_tripping")
+	assert_true(broken.devices.size() > 3, "repair job starts prebuilt")
+
+
+func test_start_is_fresh_each_time() -> void:
+	var a: Installation = JobCatalog.start("fix_pe")
+	var b: Installation = JobCatalog.start("fix_pe")
+	assert_true(a != b)
+	assert_eq(JSON.stringify(InstallationIO.to_dict(a)), JSON.stringify(InstallationIO.to_dict(b)))
+
+
+func test_requirement_rooms_exist_in_plan() -> void:
+	for id: String in JobCatalog.ids():
+		var j: Dictionary = JobCatalog.job(id)
+		var names: Array[String] = []
+		for r: Dictionary in FloorPlan.create(String(j["plan_id"])).rooms:
+			names.append(String(r["name"]))
+		for req: Dictionary in j["requirements"]:
+			if req.has("room"):
+				assert_true(names.has(String(req["room"])), "%s: %s" % [id, req["room"]])
+
+
+func test_fix_tripping_kettle_trips_b6() -> void:
+	var inst: Installation = JobCatalog.start("fix_tripping")
+	assert_eq(_appliances(inst), "kettle")
+	var sim: Simulator = Simulator.new(CircuitBuilder.build(inst))
+	var b6: Breaker = sim.circuit.get_element("b6_1") as Breaker
+	for i: int in 600:
+		sim.step(0.5)
+	assert_true(not b6.closed, "B6 trips under the kettle after about 4.5 minutes of sim time")
+
+
+func _socket_pe_ends(inst: Installation) -> int:
+	var n: int = 0
+	for end: String in inst.connections.keys():
+		if end.contains(".PE/") and str(inst.connections[end]).ends_with("/PE") and not str(inst.connections[end]).begins_with("panel"):
+			n += 1
+	return n
+
+
+func test_fix_pe_loses_one_pe() -> void:
+	var full: Installation = AcceptanceBuilder.new(EditorController.new(Installation.new_default())).ctl.inst
+	var ctl: EditorController = EditorController.new(Installation.new_default())
+	var b: AcceptanceBuilder = AcceptanceBuilder.new(ctl)
+	b.insert_typical_panel()
+	b.main_switch(false)
+	b.build_kitchen()
+	assert_eq(_socket_pe_ends(JobCatalog.start("fix_pe")), _socket_pe_ends(ctl.inst) - 1)
+	assert_true(full != null)
+
+
+func _appliances(inst: Installation) -> String:
+	for id: String in inst.devices:
+		if (inst.devices[id] as PlacedDevice).appliance != "":
+			return (inst.devices[id] as PlacedDevice).appliance
+	return ""
+
+
+func test_budget_covers_start_installation() -> void:
+	for id: String in JobCatalog.ids():
+		assert_true(float(JobCatalog.job(id)["budget"]) > JobCatalog.start(id).total_price(), id)

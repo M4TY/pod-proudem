@@ -1,0 +1,136 @@
+class_name JobCatalog
+extends RefCounted
+## The six customer jobs: briefs, budgets, requirements and start installations.
+
+const IDS: Array[String] = ["hall_light", "kitchen_sockets", "fix_tripping", "staircase", "fix_pe", "flat"]
+
+
+static func ids() -> Array[String]:
+	return IDS.duplicate()
+
+
+## Job data, or {} for an unknown id. Text fields are translated.
+static func job(id: String) -> Dictionary:
+	var kitchen: String = _t("Kuchyň")
+	var hall: String = _t("Chodba")
+	var living: String = _t("Obývák s kuchyní")
+	var bedroom: String = _t("Ložnice")
+	var bath: String = _t("Koupelna")
+	var rooms: Array[String] = [_t("Předsíň"), living, bath, bedroom]
+	match id:
+		"hall_light":
+			return _make(id, _t("Světlo do chodby"), _t("Paní Nováková"),
+					_t("V chodbě mi nesvítí vůbec nic. Chtěla bych jedno stropní světlo a u dveří vypínač, kterým ho rozsvítím."),
+					FloorPlan.PLAN_KITCHEN, 2500.0, 1200.0, 1,
+					[_light(hall, 1)])
+		"kitchen_sockets":
+			return _make(id, _t("Zásuvky v kuchyni"), _t("Pan Dvořák"),
+					_t("Do kuchyně potřebuji alespoň dvě zásuvky na konvici a toustovač. Chci je na vlastním jističi 16 A a za proudovým chráničem, ať se nikomu nic nestane."),
+					FloorPlan.PLAN_KITCHEN, 2600.0, 1800.0, 1,
+					[_sockets(kitchen, 2), _own_breaker(kitchen, 16.0), {"kind": "rcd_sockets"}])
+		"fix_tripping":
+			return _make(id, _t("Vypadává jistič"), _t("Paní Svobodová"),
+					_t("Jakmile v kuchyni zapnu rychlovarnou konvici, jistič vypadne. Zásuvky zapojil bratranec a nevím, co udělal špatně. Opravte to, ať konvice vydrží běžet."),
+					FloorPlan.PLAN_KITCHEN, 2700.0, 1500.0, 2,
+					[{"kind": "kettle_runs", "seconds": 10.0}])
+		"staircase":
+			return _make(id, _t("Schodišťové světlo"), _t("Pan Černý"),
+					_t("Chodba je dlouhá a tmavá. Světlo chci rozsvítit i zhasnout z obou jejích konců, aby člověk nemusel chodit potmě."),
+					FloorPlan.PLAN_KITCHEN, 3200.0, 2500.0, 2,
+					[_light(hall, 2)])
+		"fix_pe":
+			return _make(id, _t("Zásuvka bez ochranného vodiče"), _t("Pan Procházka"),
+					_t("Revizní technik řekl, že jedna zásuvka v kuchyni nemá ochranný vodič. Najděte závadu a zásuvku opravte."),
+					FloorPlan.PLAN_KITCHEN, 2700.0, 1800.0, 2,
+					[{"kind": "pe_ok"}])
+		"flat":
+			var reqs: Array[Dictionary] = []
+			for room: String in rooms:
+				reqs.append(_light(room, 1))
+			reqs.append(_sockets(living, 2))
+			reqs.append(_sockets(bedroom, 2))
+			reqs.append(_sockets(bath, 1))
+			reqs.append({"kind": "rcd_sockets"})
+			return _make(id, _t("Celý byt 2+kk"), _t("Rodina Králova"),
+					_t("Kupujeme nový byt 2+kk bez elektřiny. V každé místnosti chceme světlo s vypínačem, v obýváku a v ložnici aspoň dvě zásuvky, v koupelně jednu. Všechny zásuvky musí být za chráničem."),
+					FloorPlan.PLAN_FLAT, 8500.0, 6000.0, 3, reqs)
+	return {}
+
+
+## Fresh start installation of a job (repair jobs: the broken prebuilt one). Empty when unknown.
+static func start(id: String) -> Installation:
+	match id:
+		"hall_light", "kitchen_sockets", "staircase":
+			return _typical(FloorPlan.PLAN_KITCHEN)
+		"flat":
+			return Installation.new_default(FloorPlan.PLAN_FLAT)
+		"fix_tripping":
+			return _start_tripping()
+		"fix_pe":
+			return _start_pe()
+	return null
+
+
+static func _typical(plan_id: String) -> Installation:
+	var ctl: EditorController = EditorController.new(Installation.new_default(plan_id))
+	AcceptanceBuilder.new(ctl).insert_typical_panel()
+	return ctl.inst
+
+
+static func _kitchen() -> Dictionary:
+	var ctl: EditorController = EditorController.new(Installation.new_default(FloorPlan.PLAN_KITCHEN))
+	var b: AcceptanceBuilder = AcceptanceBuilder.new(ctl)
+	b.insert_typical_panel()
+	b.main_switch(false)
+	var k: Dictionary = b.build_kitchen()
+	b.main_switch(true)
+	k["inst"] = ctl.inst
+	return k
+
+
+static func _start_tripping() -> Installation:
+	var k: Dictionary = _kitchen()
+	var inst: Installation = k["inst"]
+	var p: String = Installation.PANEL_ID + "/"
+	var b6: String = inst.add_din("breaker_b6")
+	# The B6 takes the place of the B16: its in/out terminals inherit the B16's wires.
+	for end: String in inst.connections.keys():
+		var point: String = str(inst.connections[end])
+		if point == p + "b16_1/in" or point == p + "b16_1/out":
+			inst.disconnect_wire(end)
+			inst.connect_wire(end, p + b6 + "/" + point.get_slice("/", 2))
+	inst.remove_din("b16_1")
+	inst.set_appliance(str(k["k1"]), "kettle")
+	return inst
+
+
+static func _start_pe() -> Installation:
+	var k: Dictionary = _kitchen()
+	var inst: Installation = k["inst"]
+	var socket: String = str(k["k2"])
+	for end: String in inst.connections.keys():
+		if end.contains(".PE/b") and inst.connections[end] == socket + "/PE":
+			inst.disconnect_wire(end)
+	return inst
+
+
+static func _make(id: String, title: String, customer: String, brief: String, plan_id: String,
+		budget: float, reward: float, difficulty: int, requirements: Array[Dictionary]) -> Dictionary:
+	return {"id": id, "title": title, "customer": customer, "brief": brief, "plan_id": plan_id,
+			"budget": budget, "reward": reward, "difficulty": difficulty, "requirements": requirements}
+
+
+static func _light(room: String, switches: int) -> Dictionary:
+	return {"kind": "light_switched", "room": room, "switches": switches}
+
+
+static func _sockets(room: String, min_count: int) -> Dictionary:
+	return {"kind": "sockets", "room": room, "min": min_count}
+
+
+static func _own_breaker(room: String, rating: float) -> Dictionary:
+	return {"kind": "own_breaker", "room": room, "rating": rating}
+
+
+static func _t(text: String) -> String:
+	return String(TranslationServer.translate(text))
