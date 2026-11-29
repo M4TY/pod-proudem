@@ -8,7 +8,9 @@ const ROOM_TOLERANCE: float = 0.05  # m, devices on a wall belong to the rooms n
 const STEP: float = 0.5  # s, simulation step of the runs
 const STRESS_SECONDS: float = 10.0
 const SETTLE: float = 0.05  # s, re-solve after toggling a switch
-const MAX_TOGGLE_SWITCHES: int = 6  # lights are searched over at most 2^6 switch combinations
+const MAX_RELEVANT: int = 8  # switch gangs that influence one light; all 2^n combinations are tried
+const LIVE_VOLTAGE: float = 200.0  # V, a socket below this is dead
+const KETTLE_MIN_CURRENT: float = 5.0  # A, a running 2200 W kettle draws about 9.6 A
 const KITCHEN: String = "Kuchyň"
 
 
@@ -33,7 +35,9 @@ static func evaluate(inst: Installation, job_id: String) -> Dictionary:
 		items.append(_item(_t("Instalaci nelze zkontrolovat."), false, _t("Instalace je poškozená."), false))
 		return _result(items, cost, float(job["budget"]), float(job["reward"]))
 	for req: Dictionary in job["requirements"]:
-		items.append(_requirement(inst, probe, req))
+		var it: Dictionary = _requirement(inst, probe, req)
+		if not it.is_empty():
+			items.append(it)
 	items.append_array(_safety(inst, probe))
 	return _result(items, cost, float(job["budget"]), float(job["reward"]))
 
@@ -111,31 +115,50 @@ static func _name(inst: Installation, id: String) -> String:
 
 # ---- requirements ----
 
+static func _plural(n: int, one: String, few: String, many: String) -> String:
+	var word: String = _t(one) if n == 1 else (_t(few) if n >= 2 and n <= 4 else _t(many))
+	return "%d %s" % [n, word]
+
+
+static func _sockets_cs(n: int) -> String:
+	return _plural(n, "zásuvka", "zásuvky", "zásuvek")
+
+
+## Sockets of the room that have mains voltage on the probe (all DIN devices closed).
+static func _live_sockets(inst: Installation, ctl: EditorController, room: String) -> int:
+	var n: int = 0
+	ctl.sync()
+	for s: String in _devices(inst, "socket", room):
+		# an open-ended N still reads full voltage, so the neutral must also reach the N bar
+		if float(ctl.device_state(s).get("voltage", 0.0)) > LIVE_VOLTAGE and Diagnostics.conductor_of(ctl, s + "/N") == "n":
+			n += 1
+	return n
+
+
+## rcd_sockets and pe_ok are the same checks as the safety items, so they add no line of their own
+## (except that an installation without any socket cannot satisfy them).
 static func _requirement(inst: Installation, ctl: EditorController, req: Dictionary) -> Dictionary:
 	var room: String = str(req.get("room", ""))
 	match str(req["kind"]):
 		"light_switched":
-			return _light_switched(inst, ctl, room, int(req["switches"]))
+			return _light_switched(inst, room, int(req["switches"]))
 		"sockets":
-			var n: int = _devices(inst, "socket", room).size()
-			var text: String = _t("V místnosti %s jsou aspoň %d zásuvky") % [room, int(req["min"])]
-			return _item(text, n >= int(req["min"]),
-					_t("V místnosti %s je %d zásuvek, potřeba je aspoň %d.") % [room, n, int(req["min"])], false)
+			var need: int = int(req["min"])
+			var have: int = _devices(inst, "socket", room).size()
+			var live: int = _live_sockets(inst, ctl, room)
+			var text: String = _t("V místnosti %s je aspoň %s pod napětím") % [room, _sockets_cs(need)]
+			var why: String = _t("V místnosti %s je %s, potřeba aspoň %s.") % [room, _sockets_cs(have), _sockets_cs(need)]
+			if have >= need:
+				why = _t("V místnosti %s je %s, ale pod napětím jen %d (ostatní nemají napětí — zkontroluj zapojení N a L).") % [room, _sockets_cs(have), live]
+			return _item(text, live >= need, why, false)
 		"own_breaker":
 			return _own_breaker(inst, ctl, room, float(req["rating"]))
-		"rcd_sockets":
-			var why: String = _rcd_problem(inst, ctl)
-			if why.is_empty() and _devices(inst, "socket").is_empty():
-				why = _t("V instalaci nejsou žádné zásuvky.")
-			return _item(_t("Všechny zásuvky jsou za proudovým chráničem 30 mA"), why.is_empty(), why, false)
 		"kettle_runs":
 			return _kettle_runs(inst, float(req["seconds"]))
-		"pe_ok":
-			var problem: String = _sockets_loop_problem(inst, ctl)
-			if problem.is_empty() and _devices(inst, "socket").is_empty():
-				problem = _t("V instalaci nejsou žádné zásuvky.")
-			return _item(_t("Všechny zásuvky mají funkční ochranný vodič PE"), problem.is_empty(), problem, false)
-	return _item(str(req["kind"]), false, _t("Neznámý požadavek."), false)
+		"rcd_sockets", "pe_ok":
+			if _devices(inst, "socket").is_empty():
+				return _item(_t("Instalace má zásuvky"), false, _t("V instalaci nejsou žádné zásuvky."), false)
+	return {}
 
 
 static func _lit(ctl: EditorController, light: String) -> bool:
@@ -147,35 +170,80 @@ static func _toggle(ctl: EditorController, sw: String, gang: int) -> void:
 	ctl.tick(SETTLE)
 
 
-static func _gangs(ctl: EditorController, sw: String) -> int:
-	var el: SwitchElement = ctl.sim.circuit.get_element(sw) as SwitchElement
-	return 0 if el == null else el.state.size()
-
-
-## Number of distinct switches whose every toggle (from both states) flips the light.
-static func _following_switches(inst: Installation, ctl: EditorController, light: String) -> int:
-	var count: int = 0
+## Every (switch device, gang) of the installation.
+static func _gang_list(inst: Installation, ctl: EditorController) -> Array[Array]:
+	var out: Array[Array] = []
 	for sw: String in _devices(inst, "switch"):
-		for gang: int in _gangs(ctl, sw):
+		var el: SwitchElement = ctl.sim.circuit.get_element(sw) as SwitchElement
+		for g: int in (0 if el == null else el.state.size()):
+			out.append([sw, g])
+	return out
+
+
+## Switch gangs that flip the light in the current state or after one other toggle.
+static func _relevant(ctl: EditorController, light: String, gangs: Array[Array]) -> Array[Array]:
+	var flips: Dictionary = {}
+	_collect_flips(ctl, light, gangs, flips)
+	for i: int in gangs.size():
+		_toggle(ctl, gangs[i][0], gangs[i][1])
+		_collect_flips(ctl, light, gangs, flips)
+		_toggle(ctl, gangs[i][0], gangs[i][1])
+	var out: Array[Array] = []
+	for i: int in gangs.size():
+		if flips.has(i):
+			out.append(gangs[i])
+	return out
+
+
+static func _collect_flips(ctl: EditorController, light: String, gangs: Array[Array], flips: Dictionary) -> void:
+	for j: int in gangs.size():
+		var lit0: bool = _lit(ctl, light)
+		_toggle(ctl, gangs[j][0], gangs[j][1])
+		var lit1: bool = _lit(ctl, light)
+		_toggle(ctl, gangs[j][0], gangs[j][1])
+		if lit1 != lit0:
+			flips[j] = true
+
+
+## Number of distinct switch devices whose every toggle flips the light in every combination of the
+## other relevant switches. Mutates the probe `ctl`; callers pass a private copy.
+static func _following_switches(inst: Installation, ctl: EditorController, light: String) -> int:
+	var rel: Array[Array] = _relevant(ctl, light, _gang_list(inst, ctl))
+	if rel.is_empty() or rel.size() > MAX_RELEVANT:
+		return 0
+	var follows: Array[bool] = []
+	follows.resize(rel.size())
+	follows.fill(true)
+	for step: int in (1 << rel.size()):
+		if step > 0:
+			var bit: int = 0
+			while (step >> bit) & 1 == 0:
+				bit += 1
+			_toggle(ctl, rel[bit][0], rel[bit][1])  # Gray code: one gang changes per step
+		for i: int in rel.size():
 			var lit0: bool = _lit(ctl, light)
-			_toggle(ctl, sw, gang)
+			_toggle(ctl, rel[i][0], rel[i][1])
 			var lit1: bool = _lit(ctl, light)
-			_toggle(ctl, sw, gang)
-			var lit2: bool = _lit(ctl, light)
-			if lit1 != lit0 and lit2 != lit1:
-				count += 1
-				break
-	return count
+			_toggle(ctl, rel[i][0], rel[i][1])
+			if lit1 == lit0:
+				follows[i] = false
+	var devices: Dictionary = {}
+	for i: int in rel.size():
+		if follows[i]:
+			devices[rel[i][0]] = true
+	return devices.size()
 
 
-static func _light_switched(inst: Installation, ctl: EditorController, room: String, switches: int) -> Dictionary:
+static func _light_switched(inst: Installation, room: String, switches: int) -> Dictionary:
 	var text: String = _t("Světlo v místnosti %s se spíná z %d míst") % [room, switches]
 	var lights: Array[String] = _devices(inst, "light", room)
 	if lights.is_empty():
 		return _item(text, false, _t("V místnosti %s není žádné světlo.") % room, false)
 	var best: int = 0
 	for light: String in lights:
-		best = maxi(best, _following_switches(inst, ctl, light))
+		var ctl: EditorController = _fresh(inst)
+		if ctl != null:
+			best = maxi(best, _following_switches(inst, ctl, light))
 	if best >= switches:
 		return _item(text, true, "", false)
 	var why: String = _t("Světlo v místnosti %s ovládají jen %d z %d vypínačů — zkontroluj zapojení vypínačů a napájení světla.") % [room, best, switches]
@@ -198,7 +266,9 @@ static func _own_breaker(inst: Installation, ctl: EditorController, room: String
 			all_in = all_in and reach.has(s)
 		var only_room: bool = true
 		for dev: String in reach:
-			only_room = only_room and _in_room(inst, (inst.devices[dev] as PlacedDevice).position, room)
+			var d: PlacedDevice = inst.devices[dev]
+			if d.type_id != "junction_box":  # a junction box may sit outside the room
+				only_room = only_room and _in_room(inst, d.position, room)
 		if all_in and only_room:
 			return _item(text, true, "", false)
 	if not found_rating:
@@ -208,18 +278,20 @@ static func _own_breaker(inst: Installation, ctl: EditorController, room: String
 
 static func _kettle_runs(inst: Installation, seconds: float) -> Dictionary:
 	var text: String = _t("Konvice v každé kuchyňské zásuvce běží %d s bez vypnutí jističe") % int(seconds)
-	var sockets: Array[String] = _devices(inst, "socket", _t(KITCHEN))
+	var sockets: Array[String] = _devices(inst, "socket", KITCHEN)
 	if sockets.is_empty():
 		return _item(text, false, _t("V kuchyni není žádná zásuvka, na které by se konvice dala vyzkoušet."), false)
 	for s: String in sockets:
 		var ctl: EditorController = _fresh(inst, {s: "kettle"}, true)
 		if ctl == null:
 			return _item(text, false, _t("Instalaci nelze vyzkoušet."), false)
+		var number: String = _name(inst, s).trim_prefix(_t("Zásuvka") + " ")
 		var trip: SimEvent = _run(ctl, seconds, true)
 		if trip != null:
-			var why: String = _t("Konvice v zásuvce %s po %d s vypnula %s.") % [
-					_name(inst, s).trim_prefix(_t("Zásuvka") + " "), int(trip.time), _name(ctl.inst, trip.element_id)]
+			var why: String = _t("Konvice v zásuvce %s po %d s vypnula %s.") % [number, int(trip.time), _name(ctl.inst, trip.element_id)]
 			return _item(text, false, why, false)
+		if float(ctl.device_state(s).get("current", 0.0)) < KETTLE_MIN_CURRENT:
+			return _item(text, false, _t("Konvice v zásuvce %s nejde – zásuvka nemá napětí.") % number, false)
 	return _item(text, true, "", false)
 
 
@@ -256,16 +328,21 @@ static func _is_breaker(dn: Dictionary) -> bool:
 
 
 ## "" when the device's PE is connected and its breaker trips in time, else one Czech sentence.
-## A light that never lights (nothing to measure) is only checked for PE.
+## A light is measured on its own copy with the switches set so that it shines.
 static func _device_loop_problem(inst: Installation, ctl: EditorController, id: String) -> String:
 	var name: String = _name(inst, id)
-	ctl.sync()
-	if Diagnostics.conductor_of(ctl, id + "/PE") != "pe":
-		return _t("%s nemá zapojený ochranný vodič PE.") % name
+	var probe: EditorController = ctl
 	var is_light: bool = (inst.devices[id] as PlacedDevice).type_id == "light"
-	if is_light and not _light_on(inst, ctl, id):
-		return ""
-	var r: Dictionary = Revision.loop_impedance(ctl, id + "/L", id + "/PE")
+	if is_light:
+		probe = _fresh(inst)
+		if probe == null:
+			return _t("%s nelze zkontrolovat.") % name
+	probe.sync()
+	if Diagnostics.conductor_of(probe, id + "/PE") != "pe":
+		return _t("%s nemá zapojený ochranný vodič PE.") % name
+	if is_light and not _light_on(inst, probe, id):
+		return _t("%s nejde rozsvítit.") % name
+	var r: Dictionary = Revision.loop_impedance(probe, id + "/L", id + "/PE")
 	if not r["ok"]:
 		return _t("%s: smyčku nelze změřit — %s") % [name, str(r["text"])]
 	if not r["pass"]:
@@ -273,18 +350,18 @@ static func _device_loop_problem(inst: Installation, ctl: EditorController, id: 
 	return ""
 
 
-## Tries switch combinations until the light shines; true when it does.
+## Tries switch combinations until the light shines; true when it does (mutates the probe).
 static func _light_on(inst: Installation, ctl: EditorController, light: String) -> bool:
 	if _lit(ctl, light):
 		return true
-	var switches: Array[String] = _devices(inst, "switch")
-	if switches.size() > MAX_TOGGLE_SWITCHES:
+	var rel: Array[Array] = _relevant(ctl, light, _gang_list(inst, ctl))
+	if rel.size() > MAX_RELEVANT:
 		return false
-	for step: int in range(1, 1 << switches.size()):
+	for step: int in range(1, 1 << rel.size()):
 		var bit: int = 0
 		while (step >> bit) & 1 == 0:
 			bit += 1
-		_toggle(ctl, switches[bit], 0)  # Gray code: one switch changes per step
+		_toggle(ctl, rel[bit][0], rel[bit][1])  # Gray code: one gang changes per step
 		if _lit(ctl, light):
 			return true
 	return false
@@ -340,7 +417,7 @@ static func _stress_problem(inst: Installation) -> String:
 	if ctl == null:
 		return _t("Instalaci nelze vyzkoušet.")
 	for light: String in _devices(inst, "light"):
-		_light_on(inst, ctl, light)
+		_light_on(inst, ctl, light)  # where possible; the loop item reports lights that cannot shine
 	var ev: SimEvent = _run(ctl, STRESS_SECONDS, false)
 	if ev == null:
 		return ""

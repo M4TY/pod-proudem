@@ -153,7 +153,7 @@ func test_fix_pe_fault_then_fixed() -> void:
 	var r: Dictionary = JobChecker.evaluate(inst, "fix_pe")
 	assert_true(not r["passed"], "start state is broken")
 	assert_true(not r["safe"], "the missing PE is a safety failure")
-	assert_true(not _item(r, "PE")["ok"], "pe item fails: " + str(_failed(r)))
+	assert_true(not _item(r, "ochranný vodič")["ok"], "pe item fails: " + str(_failed(r)))
 	# Fix: reconnect the PE core of the socket where it is loose.
 	var fixed_one: bool = false
 	for cid: String in inst.cables:
@@ -211,3 +211,68 @@ func test_evaluate_has_no_side_effects() -> void:
 	assert_eq(ctl.meter_kwh, before_kwh, "meter")
 	assert_eq(ctl.events.size(), before_events, "events")
 	assert_eq(ctl.inst.revision, before_rev, "revision")
+
+
+## Disconnects the N core arriving at the second kitchen socket (it and the one behind it go dead).
+func _kill_neutral(inst: Installation) -> void:
+	for cid: String in inst.cables:
+		var c: Cable = inst.cables[cid]
+		var end: String = cid + ".N/b"
+		if inst.devices[c.from_device].type_id == "socket" and inst.connections.has(end):
+			inst.disconnect_wire(end)
+			return
+	assert_true(false, "found a socket-to-socket cable")
+
+
+func test_dead_sockets_do_not_count() -> void:
+	var inst: Installation = _kitchen()
+	_kill_neutral(inst)
+	var r: Dictionary = JobChecker.evaluate(inst, "kitchen_sockets")
+	assert_true(not r["passed"], "sockets without N are not working sockets")
+	assert_true(not _item(r, "pod napětím")["ok"], str(_failed(r)))
+
+
+func test_kettle_in_dead_socket_fails() -> void:
+	var inst: Installation = JobCatalog.start("fix_tripping")
+	_swap_breaker(inst, "b6_1", "breaker_b16")
+	_kill_neutral(inst)
+	var r: Dictionary = JobChecker.evaluate(inst, "fix_tripping")
+	assert_true(not r["passed"], "dead socket: kettle cannot run")
+	assert_true(String(_item(r, "onvic")["why"]).contains("nemá napětí"), str(_failed(r)))
+
+
+func test_parallel_switches_are_not_a_staircase() -> void:
+	var ctl: EditorController = EditorController.new(JobCatalog.start("staircase"))
+	var b: AcceptanceBuilder = AcceptanceBuilder.new(ctl)
+	b.main_switch(false)
+	var box: String = b.place("junction_box", Vector2(5.5, 1.0))
+	var light: String = b.place("light", Vector2(4.8, 2.0))
+	var s1: String = b.place("switch_1", Vector2(4.0, 4.4))
+	var s2: String = b.place("switch_1", Vector2(5.5, 2.5))
+	var wl: String = b.add_wago(box)
+	var wn: String = b.add_wago(box)
+	var wpe: String = b.add_wago(box)
+	var wsw: String = b.add_wago(box)
+	var c_feed: String = b.cable("cyky_3x1_5", Installation.PANEL_ID, box)
+	var c1: String = b.cable("cyky_3x1_5", box, s1)
+	var c2: String = b.cable("cyky_3x1_5", box, s2)
+	var c_lt: String = b.cable("cyky_3x1_5", box, light)
+	var ok: bool = b.wire_cores(Installation.PANEL_ID, c_feed, "a", {"L": P + "b10_1/out", "N": P + "bar.N", "PE": P + "bar.PE"}) \
+			and b.wire_cores(box, c_feed, "b", {"L": wl, "N": wn, "PE": wpe}) \
+			and b.wire_cores(box, c1, "a", {"L": wl, "N": wsw}) \
+			and b.wire_cores(s1, c1, "b", {"L": s1 + "/L", "N": s1 + "/1"}) \
+			and b.wire_cores(box, c2, "a", {"L": wl, "N": wsw}) \
+			and b.wire_cores(s2, c2, "b", {"L": s2 + "/L", "N": s2 + "/1"}) \
+			and b.wire_cores(box, c_lt, "a", {"L": wsw, "N": wn, "PE": wpe}) \
+			and b.wire_cores(light, c_lt, "b", {"L": light + "/L", "N": light + "/N", "PE": light + "/PE"})
+	b.main_switch(true)
+	assert_true(ok, "parallel build")
+	assert_true(not JobChecker.evaluate(ctl.inst, "staircase")["passed"], "parallel switches fail staircase")
+	assert_true(JobChecker.evaluate(_hallway(), "staircase")["passed"], "the real three-way passes")
+
+
+func test_plurals() -> void:
+	assert_eq(JobChecker._sockets_cs(1), "1 zásuvka")
+	assert_eq(JobChecker._sockets_cs(3), "3 zásuvky")
+	assert_eq(JobChecker._sockets_cs(5), "5 zásuvek")
+	assert_eq(JobChecker._sockets_cs(0), "0 zásuvek")
