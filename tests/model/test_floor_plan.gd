@@ -148,3 +148,76 @@ func test_empty_plan() -> void:
 	assert_eq(plan.walls.size(), 0)
 	assert_true(not plan.snap_to_wall(Vector2(1, 1))["ok"])
 	assert_true(FloorPlan.create("nope") == null)
+
+
+func _walls_on(plan: FloorPlan, horizontal: bool, c: float) -> Array:
+	var out: Array = []
+	for w: PackedVector2Array in plan.walls:
+		var on_line: bool = (absf(w[0].y - c) < 1e-6 and absf(w[1].y - c) < 1e-6) if horizontal \
+				else (absf(w[0].x - c) < 1e-6 and absf(w[1].x - c) < 1e-6)
+		if on_line:
+			out.append(w)
+	return out
+
+
+func test_t_junction_wall_merging() -> void:
+	var plan: FloorPlan = FloorPlan.new()
+	plan.rooms.append({"name": "A", "rect": Rect2(0, 0, 2, 4)})
+	plan.rooms.append({"name": "B", "rect": Rect2(2, 0, 2, 2)})
+	plan.rooms.append({"name": "C", "rect": Rect2(2, 2, 2, 2)})
+	plan.rebuild_walls()
+	var shared: Array = _walls_on(plan, false, 2.0)
+	assert_eq(shared.size(), 1, "one merged wall along A's edge")
+	var w: PackedVector2Array = shared[0]
+	assert_near(minf(w[0].y, w[1].y), 0.0, 1e-6)
+	assert_near(maxf(w[0].y, w[1].y), 4.0, 1e-6)
+	assert_eq(_walls_on(plan, true, 2.0).size(), 1, "B/C divider is one wall")
+
+
+func test_partial_overlap_merges_to_one_wall() -> void:
+	var plan: FloorPlan = FloorPlan.new()
+	plan.rooms.append({"name": "A", "rect": Rect2(0, 0, 2, 2)})
+	plan.rooms.append({"name": "B", "rect": Rect2(2, 1, 2, 2)})
+	plan.rebuild_walls()
+	var line: Array = _walls_on(plan, false, 2.0)
+	assert_eq(line.size(), 1)
+	var w: PackedVector2Array = line[0]
+	assert_near(minf(w[0].y, w[1].y), 0.0, 1e-6)
+	assert_near(maxf(w[0].y, w[1].y), 3.0, 1e-6, "merged 0..3")
+
+
+func test_door_on_merged_wall_cuts_one_gap() -> void:
+	var plan: FloorPlan = FloorPlan.new()
+	plan.rooms.append({"name": "A", "rect": Rect2(0, 0, 2, 2)})
+	plan.rooms.append({"name": "B", "rect": Rect2(2, 1, 2, 2)})
+	plan.doors.append(Vector2(2, 1.5))
+	plan.rebuild_walls()
+	var line: Array = _walls_on(plan, false, 2.0)
+	assert_eq(line.size(), 2, "two pieces around one gap, no stub")
+	var spans: Array = []
+	for w: PackedVector2Array in line:
+		spans.append([minf(w[0].y, w[1].y), maxf(w[0].y, w[1].y)])
+	spans.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	assert_near(spans[0][0], 0.0, 1e-6)
+	assert_near(spans[0][1], 1.05, 1e-6)
+	assert_near(spans[1][0], 1.95, 1e-6)
+	assert_near(spans[1][1], 3.0, 1e-6)
+
+
+func test_from_dict_rejects_overlapping_rooms() -> void:
+	var d: Dictionary = {"rooms": [
+		{"name": "A", "rect": [0, 0, 2, 2]}, {"name": "B", "rect": [1, 1, 2, 2]}], "doors": []}
+	assert_true(FloorPlan.from_dict(d) == null)
+	d["rooms"][1]["rect"] = [2, 0, 2, 2]
+	assert_true(FloorPlan.from_dict(d) != null, "touching rooms are fine")
+
+
+func test_add_door_must_fit_in_wall_span() -> void:
+	var plan: FloorPlan = FloorPlan.new()
+	plan.rooms.append({"name": "A", "rect": Rect2(0, 0, 3, 3)})
+	plan.rebuild_walls()
+	assert_true(plan.add_door(Vector2(0.2, 0)) != "", "too close to the corner")
+	assert_true(plan.add_door(Vector2(2.9, 0)) != "", "too close to the other corner")
+	assert_eq(plan.doors.size(), 0)
+	assert_eq(plan.add_door(Vector2(0.45, 0)), "", "centre exactly DOOR_WIDTH/2 from the end")
+	assert_eq(plan.doors.size(), 1)

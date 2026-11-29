@@ -16,6 +16,7 @@ var tool: int = EditorTool.Tool.HAND
 var place_type: String = ""
 var cable_type: String = ""
 var selected: String = ""
+var move_from: String = ""  # device picked up by the MOVE tool, "" = none
 var events: Array[SimEvent] = []
 var message: String = ""
 var last_shock: SimEvent = null  # latest electric shock (null = none); the UI flashes when it is set
@@ -70,6 +71,7 @@ func set_tool(t: int, type_id: String = "") -> void:
 
 
 func cancel() -> void:
+	move_from = ""
 	cable_draft = PackedVector2Array()
 	cable_from = ""
 	clamp_target = ""
@@ -151,6 +153,19 @@ func hover(p: Vector2) -> Dictionary:
 			if dev != "":
 				return {"ok": true, "point": (inst.devices[dev] as PlacedDevice).position, "kind": "device", "device": dev}
 			return {"ok": not cable_from.is_empty(), "point": _grid(p), "kind": "grid"}
+		EditorTool.Tool.MOVE:
+			if move_from.is_empty():
+				var src: String = device_at(p)
+				if src != "":
+					return {"ok": true, "point": (inst.devices[src] as PlacedDevice).position, "kind": "device", "device": src}
+				return {"ok": false, "point": p, "kind": ""}
+			var mtype: String = (inst.devices[move_from] as PlacedDevice).type_id
+			var mwall: bool = _is_wall_mounted(mtype)
+			var msnap: Dictionary = inst.plan.snap_to_wall(p) if mwall else inst.plan.snap_to_ceiling(p)
+			for other: String in inst.devices:
+				if other != move_from and (inst.devices[other] as PlacedDevice).position.distance_to(msnap["point"]) < SimConstants.DEVICE_MIN_SPACING:
+					return {"ok": false, "point": (inst.devices[other] as PlacedDevice).position, "kind": "occupied", "device": other}
+			return {"ok": msnap["ok"], "point": msnap["point"], "kind": "wall" if mwall else "ceiling"}
 		_:
 			var dev: String = device_at(p)
 			if dev != "":
@@ -173,6 +188,8 @@ func click(p: Vector2) -> void:
 			_click_delete(p)
 		EditorTool.Tool.CLAMP:
 			_click_clamp(p)
+		EditorTool.Tool.MOVE:
+			_click_move(p)
 
 
 ## Circuit of `highlight_breaker` ({"devices", "cables"}), {} when none; cached per revision.
@@ -230,6 +247,33 @@ func _click_place(p: Vector2) -> void:
 		return
 	message = ""
 	selected = id
+
+
+func _click_move(p: Vector2) -> void:
+	if not inst.devices.has(move_from):
+		move_from = ""
+	if move_from.is_empty():
+		var dev: String = device_at(p)
+		if dev == "":
+			message = tr("Klikni na prvek, který chceš přesunout.")
+			return
+		move_from = dev
+		selected = dev
+		message = tr("Klikni na nové místo.")
+		return
+	var err: String = inst.move_device(move_from, p)
+	if err.is_empty():
+		message = tr("Přesunuto.")
+		move_from = ""
+	else:
+		message = err
+
+
+## True when the panel does not stand on a wall (empty plot): the player has to move it.
+func panel_off_wall() -> bool:
+	var panel: PlacedDevice = inst.devices[Installation.PANEL_ID]
+	var r: Dictionary = inst.plan.snap_to_wall(panel.position)
+	return not (bool(r["ok"]) and (r["point"] as Vector2).distance_to(panel.position) < 1e-3)
 
 
 func _click_cable(p: Vector2) -> void:
@@ -443,10 +487,10 @@ func restore_autosave(path: String) -> void:
 	_autosave_kwh = meter_kwh
 
 
-func new_installation() -> void:
+func new_installation(plan_id: String = FloorPlan.PLAN_KITCHEN) -> void:
 	checkpoint()
 	var backed_up: bool = _backup_current()
-	_replace_model(Installation.new_default(), {})
+	_replace_model(Installation.new_default(plan_id), {})
 	meter_kwh = 0.0
 	message = tr("Nová stavba. Předchozí je zálohovaná.") if backed_up else tr("Nová stavba.")
 

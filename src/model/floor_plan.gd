@@ -7,6 +7,7 @@ const DOOR_WIDTH: float = 0.9  # m
 const PLAN_KITCHEN: String = "kitchen_hallway"
 const PLAN_FLAT: String = "flat_2kk"
 const PLAN_EMPTY: String = "empty"
+const MIN_ROOM_SIZE: float = 1.0  # m
 const _EPS: float = 1e-4
 
 var walls: Array[PackedVector2Array] = []
@@ -51,6 +52,29 @@ static func flat_2kk() -> FloorPlan:
 ## then a DOOR_WIDTH gap is cut around every door lying on a merged wall.
 func rebuild_walls() -> void:
 	walls.clear()
+	for m: Dictionary in _merged_spans():
+		var horizontal: bool = m["horizontal"]
+		var c: float = m["c"]
+		var lo: float = m["lo"]
+		var hi: float = m["hi"]
+		var gaps: Array = []
+		for d: Vector2 in doors:
+			var along: float = d.x if horizontal else d.y
+			var across: float = d.y if horizontal else d.x
+			if absf(across - c) <= _EPS and along >= lo - _EPS and along <= hi + _EPS:
+				gaps.append([along - DOOR_WIDTH / 2.0, along + DOOR_WIDTH / 2.0])
+		gaps.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+		var pos: float = lo
+		for g: Array in gaps:
+			_add_piece(horizontal, c, pos, minf(g[0], hi))
+			pos = maxf(pos, g[1])
+		_add_piece(horizontal, c, pos, hi)
+
+
+## Room edges with collinear overlapping or touching ones merged (before door gaps):
+## [{"horizontal", "c", "lo", "hi"}, ...] in a stable order.
+func _merged_spans() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
 	# Key: orientation + rounded line coordinate -> {"c": coordinate, "spans": [[lo, hi], ...]}.
 	var lines: Dictionary = {}
 	for r: Dictionary in rooms:
@@ -62,9 +86,7 @@ func rebuild_walls() -> void:
 	var keys: Array = lines.keys()
 	keys.sort()
 	for k: Variant in keys:
-		var horizontal: bool = (k as String).begins_with("h")
 		var line: Dictionary = lines[k]
-		var c: float = line["c"]
 		var spans: Array = line["spans"]
 		spans.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 		var merged: Array = []
@@ -74,18 +96,8 @@ func rebuild_walls() -> void:
 			else:
 				merged.append([sp[0], sp[1]])
 		for m: Array in merged:
-			var gaps: Array = []
-			for d: Vector2 in doors:
-				var along: float = d.x if horizontal else d.y
-				var across: float = d.y if horizontal else d.x
-				if absf(across - c) <= _EPS and along >= m[0] - _EPS and along <= m[1] + _EPS:
-					gaps.append([along - DOOR_WIDTH / 2.0, along + DOOR_WIDTH / 2.0])
-			gaps.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-			var pos: float = m[0]
-			for g: Array in gaps:
-				_add_piece(horizontal, c, pos, minf(g[0], m[1]))
-				pos = maxf(pos, g[1])
-			_add_piece(horizontal, c, pos, m[1])
+			out.append({"horizontal": (k as String).begins_with("h"), "c": line["c"], "lo": m[0], "hi": m[1]})
+	return out
 
 
 static func _add_edge(lines: Dictionary, horizontal: bool, c: float, lo: float, hi: float) -> void:
@@ -133,7 +145,11 @@ static func from_dict(d: Variant) -> FloorPlan:
 				return null
 		if float(rc[2]) <= 0.0 or float(rc[3]) <= 0.0:
 			return null
-		p.rooms.append({"name": e["name"], "rect": Rect2(float(rc[0]), float(rc[1]), float(rc[2]), float(rc[3]))})
+		var new_rect: Rect2 = Rect2(float(rc[0]), float(rc[1]), float(rc[2]), float(rc[3]))
+		for other: Dictionary in p.rooms:
+			if (other["rect"] as Rect2).intersects(new_rect, false):
+				return null
+		p.rooms.append({"name": e["name"], "rect": new_rect})
 	for e: Variant in d["doors"]:
 		if not (e is Array and (e as Array).size() == 2):
 			return null
@@ -174,7 +190,11 @@ func snap_to_wall(p: Vector2, max_dist: float = 0.4) -> Dictionary:
 		var d: float = (a + dir * s).distance_to(p)
 		if d < best_d:
 			best_d = d
-			var sn: float = clampf(roundf(s / Catalog.GRID) * Catalog.GRID, 0.0, seg_len)
+			# grid is global: a wall piece starting off-grid (next to a door) must not shift the grid
+			var a_along: float = a.x if absf(dir.x) > 0.5 else a.y
+			var sign_d: float = dir.x + dir.y
+			var world: float = a_along + sign_d * s
+			var sn: float = clampf(sign_d * (roundf(world / Catalog.GRID) * Catalog.GRID - a_along), 0.0, seg_len)
 			var normal: Vector2 = Vector2(-dir.y, dir.x)
 			if (p - (a + dir * s)).dot(normal) < 0.0:
 				normal = -normal
@@ -194,4 +214,105 @@ func room_at(p: Vector2) -> String:
 	for r: Dictionary in rooms:
 		if (r["rect"] as Rect2).has_point(p):
 			return r["name"]
+	return ""
+
+
+# ---- edits (return "" = OK, otherwise a Czech message; the plan is unchanged on error) ----
+
+func duplicate_plan() -> FloorPlan:
+	var p: FloorPlan = FloorPlan.new()
+	for r: Dictionary in rooms:
+		p.rooms.append(r.duplicate())
+	p.doors = doors.duplicate()
+	p.rebuild_walls()
+	return p
+
+
+## Takes over rooms, doors and walls of `other` in place (references to this plan stay valid).
+func assign_from(other: FloorPlan) -> void:
+	rooms = other.rooms
+	doors = other.doors
+	walls = other.walls
+
+
+func add_room(room_name: String, rect: Rect2) -> String:
+	var g: float = Catalog.GRID
+	var pos: Vector2 = (rect.position / g).round() * g
+	var end: Vector2 = (rect.end / g).round() * g
+	var rc: Rect2 = Rect2(pos, end - pos)
+	if rc.size.x < MIN_ROOM_SIZE - _EPS or rc.size.y < MIN_ROOM_SIZE - _EPS:
+		return tr("Místnost je moc malá (nejméně 1 × 1 m).")
+	for r: Dictionary in rooms:
+		if (r["rect"] as Rect2).intersects(rc, false):
+			return tr("Místnosti se nesmí překrývat.")
+	var nm: String = room_name.strip_edges()
+	if nm.is_empty():
+		nm = String(tr("Místnost %d")) % (rooms.size() + 1)
+	rooms.append({"name": nm, "rect": rc})
+	rebuild_walls()
+	return ""
+
+
+func remove_room(index: int) -> String:
+	if index < 0 or index >= rooms.size():
+		return tr("Taková místnost není.")
+	rooms.remove_at(index)
+	for i: int in range(doors.size() - 1, -1, -1):
+		if not _on_room_edge(doors[i]):
+			doors.remove_at(i)
+	rebuild_walls()
+	return ""
+
+
+func rename_room(index: int, room_name: String) -> String:
+	if index < 0 or index >= rooms.size():
+		return tr("Taková místnost není.")
+	var nm: String = room_name.strip_edges()
+	if nm.is_empty():
+		return tr("Název nesmí být prázdný.")
+	rooms[index]["name"] = nm
+	return ""
+
+
+## Snaps to the nearest wall (max 0.4 m); the opening's edges lie on the grid.
+func add_door(point: Vector2) -> String:
+	var best_d: float = INF
+	var best: Vector2 = point
+	var best_span: Dictionary = {}
+	var best_along: float = 0.0
+	for m: Dictionary in _merged_spans():
+		var horizontal: bool = m["horizontal"]
+		var along: float = clampf(point.x if horizontal else point.y, m["lo"], m["hi"])
+		var q: Vector2 = Vector2(along, m["c"]) if horizontal else Vector2(m["c"], along)
+		var d: float = q.distance_to(point)
+		if d < best_d:
+			best_d = d
+			best_span = m
+			best_along = along
+	if best_span.is_empty() or best_d > 0.4:
+		return tr("Dveře musí být na zdi.")
+	# centre on an odd multiple of half a grid step, so both edges of the opening lie on the grid
+	var along_s: float = (roundf(best_along / Catalog.GRID - 0.5) + 0.5) * Catalog.GRID
+	var lo: float = best_span["lo"]
+	var hi: float = best_span["hi"]
+	if along_s - lo < DOOR_WIDTH / 2.0 - _EPS or hi - along_s < DOOR_WIDTH / 2.0 - _EPS:
+		return tr("Dveře se sem nevejdou — zeď je krátká nebo jsou u rohu.")
+	var horizontal_s: bool = best_span["horizontal"]
+	var c: float = best_span["c"]
+	var centre: Vector2 = Vector2(along_s, c) if horizontal_s else Vector2(c, along_s)
+	for d: Vector2 in doors:
+		var same_line: bool = absf((d.y if horizontal_s else d.x) - c) <= _EPS
+		var d_along: float = d.x if horizontal_s else d.y
+		if same_line and absf(d_along - along_s) < DOOR_WIDTH - _EPS:
+			return tr("Dveře by se překrývaly s jinými dveřmi.")
+	doors.append(centre)
+	rebuild_walls()
+	return ""
+
+
+func remove_door(index: int) -> String:
+	if index < 0 or index >= doors.size():
+		return tr("Takové dveře nejsou.")
+	doors.remove_at(index)
+	rebuild_walls()
 	return ""

@@ -14,13 +14,24 @@ var revision: int = 0
 var _counters: Dictionary = {}  # scope -> last issued number
 
 
-static func new_default() -> Installation:
+## Panel position per plan; the empty plot has no wall, so the panel stands in the open.
+const PANEL_POSITIONS: Dictionary = {
+	FloorPlan.PLAN_KITCHEN: Vector2(5.5, 4.0),
+	FloorPlan.PLAN_FLAT: Vector2(0.0, 2.8),
+	FloorPlan.PLAN_EMPTY: Vector2(0.0, 0.0),
+}
+
+
+static func new_default(plan_id: String = FloorPlan.PLAN_KITCHEN) -> Installation:
 	var inst: Installation = Installation.new()
-	inst.plan = FloorPlan.kitchen_hallway()
+	inst.plan = FloorPlan.create(plan_id)
+	if inst.plan == null:
+		plan_id = FloorPlan.PLAN_KITCHEN
+		inst.plan = FloorPlan.create(plan_id)
 	var panel: PlacedDevice = PlacedDevice.new()
 	panel.id = PANEL_ID
 	panel.type_id = "panel"
-	panel.position = Vector2(5.5, 4.0)
+	panel.position = PANEL_POSITIONS[plan_id]
 	inst.devices[PANEL_ID] = panel
 	return inst
 
@@ -98,6 +109,81 @@ func set_appliance(id: String, appliance: String) -> bool:
 	d.appliance = appliance
 	_touch()
 	return true
+
+
+## Moves a device to `pos` (snapped like add_device). Returns "" or a Czech message.
+func move_device(id: String, pos: Vector2) -> String:
+	var d: PlacedDevice = devices.get(id)
+	if d == null:
+		return tr("Takový prvek není.")
+	var wall: bool = bool(Catalog.device(d.type_id).get("wall", true))
+	var snap: Dictionary = plan.snap_to_wall(pos) if wall else plan.snap_to_ceiling(pos)
+	if not snap["ok"]:
+		return tr("Sem nelze přesunout — prvek musí být na zdi.") if wall \
+			else tr("Sem nelze přesunout — světlo musí být uvnitř místnosti.")
+	var target: Vector2 = snap["point"]
+	for other: String in devices:
+		if other != id and (devices[other] as PlacedDevice).position.distance_to(target) < SimConstants.DEVICE_MIN_SPACING:
+			return tr("Tady už je jiný prvek.")
+	d.position = target
+	for cid: String in cables:
+		var c: Cable = cables[cid]
+		if c.from_device == id or c.to_device == id:
+			var cable_len: float = c.length(self)
+			for wid: String in c.wire_ids:
+				(wires[wid] as Wire).length = cable_len
+	_touch()
+	return ""
+
+
+# ---- floor plan edits ----
+
+func add_room(room_name: String, rect: Rect2) -> String:
+	return _edit_plan(func(p: FloorPlan) -> String: return p.add_room(room_name, rect))
+
+
+func remove_room(index: int) -> String:
+	return _edit_plan(func(p: FloorPlan) -> String: return p.remove_room(index))
+
+
+func rename_room(index: int, room_name: String) -> String:
+	var err: String = plan.rename_room(index, room_name)
+	if err.is_empty():
+		_touch()
+	return err
+
+
+func add_door(point: Vector2) -> String:
+	return _edit_plan(func(p: FloorPlan) -> String: return p.add_door(point))
+
+
+func remove_door(index: int) -> String:
+	return _edit_plan(func(p: FloorPlan) -> String: return p.remove_door(index))
+
+
+## Applies `edit` to a copy of the plan; the copy replaces the plan only when the edit succeeds
+## and no device that stands on a wall (or in a room) is left without one.
+func _edit_plan(edit: Callable) -> String:
+	var copy: FloorPlan = plan.duplicate_plan()
+	var err: String = edit.call(copy)
+	if not err.is_empty():
+		return err
+	for id: String in devices:
+		var d: PlacedDevice = devices[id]
+		var wall: bool = bool(Catalog.device(d.type_id).get("wall", true))
+		var was_ok: bool = _on_wall(plan, d.position) if wall else plan.room_at(d.position) != ""
+		var still_ok: bool = _on_wall(copy, d.position) if wall else copy.room_at(d.position) != ""
+		if was_ok and not still_ok:
+			var nm: String = tr("Rozvodnice") if id == PANEL_ID else CircuitBuilder.display_name(self, id)
+			return tr("Nejde to — %s by zůstal mimo zeď. Přesuň ho nebo smaž.") % nm
+	plan.assign_from(copy)
+	_touch()
+	return ""
+
+
+static func _on_wall(p: FloorPlan, pos: Vector2) -> bool:
+	var r: Dictionary = p.snap_to_wall(pos)
+	return bool(r["ok"]) and (r["point"] as Vector2).distance_to(pos) < 1e-3
 
 
 # ---- cables ----
