@@ -71,6 +71,25 @@ static func _circuit_of(ctl: EditorController, device_id: String) -> String:
 	return ""
 
 
+## Protections the phase really flows through from the supply to `point` (closed contacts only):
+## {"found": bool, "breaker": first breaker or RCBO DIN id, "rcd": first RCD or RCBO DIN id} ("" when none).
+## Does not sync the simulation; call ctl.sync() first.
+static func phase_protections(ctl: EditorController, point: String) -> Dictionary:
+	var out: Dictionary = {"found": false, "breaker": "", "rcd": ""}
+	var r: Dictionary = _search(_graph(ctl, true), SUPPLY_L, point, false, [], false)
+	if not r["found"]:
+		return out
+	out["found"] = true
+	for e: Dictionary in r["path"]:
+		var el: String = str(e["el"])
+		var is_rcbo: bool = e["kind"] == Kind.BREAKER and _din_kind(ctl, el) == "rcbo"
+		if e["kind"] == Kind.BREAKER and str(out["breaker"]).is_empty():
+			out["breaker"] = el
+		if (e["kind"] == Kind.RCD or is_rcbo) and str(out["rcd"]).is_empty():
+			out["rcd"] = el
+	return out
+
+
 ## What a breaker feeds, found topologically: the component of its output over every conductor,
 ## connection and switch contact (whatever the switch position), never over the N or PE bar.
 ## {"devices": Array[String] (without the panel), "cables": Array[String]}; empty for a non-breaker.
