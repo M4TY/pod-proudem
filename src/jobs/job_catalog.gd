@@ -32,7 +32,7 @@ static func job(id: String) -> Dictionary:
 			return _make(id, _t("Vypadává jistič"), _t("Paní Svobodová"),
 					_t("Jakmile v kuchyni zapnu rychlovarnou konvici, jistič vypadne. Zásuvky zapojil bratranec a nevím, co udělal špatně. Opravte to, ať konvice vydrží běžet."),
 					FloorPlan.PLAN_KITCHEN, 2700.0, 1500.0, 2,
-					[{"kind": "kettle_runs", "seconds": 10.0}])
+					[{"kind": "kettle_runs", "seconds": 300.0}])
 		"staircase":
 			return _make(id, _t("Schodišťové světlo"), _t("Pan Černý"),
 					_t("Chodba je dlouhá a tmavá. Světlo chci rozsvítit i zhasnout z obou jejích konců, aby člověk nemusel chodit potmě."),
@@ -57,7 +57,7 @@ static func job(id: String) -> Dictionary:
 	return {}
 
 
-## Fresh start installation of a job (repair jobs: the broken prebuilt one). Empty when unknown.
+## Fresh start installation of a job (repair jobs: the broken prebuilt one). Null when the id is unknown.
 static func start(id: String) -> Installation:
 	match id:
 		"hall_light", "kitchen_sockets", "staircase":
@@ -104,6 +104,8 @@ static func _start_tripping() -> Installation:
 	return inst
 
 
+## Relies on the builder's wire naming: a conductor end is "<cable>.<core>/<a|b>", so the PE core
+## arriving at socket 2 is the ".PE/b" end of the k1-k2 cable.
 static func _start_pe() -> Installation:
 	var k: Dictionary = _kitchen()
 	var inst: Installation = k["inst"]
@@ -111,6 +113,8 @@ static func _start_pe() -> Installation:
 	for end: String in inst.connections.keys():
 		if end.contains(".PE/b") and inst.connections[end] == socket + "/PE":
 			inst.disconnect_wire(end)
+			return inst
+	push_error("JobCatalog: no PE wire found at socket 2 of fix_pe")
 	return inst
 
 

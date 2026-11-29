@@ -40,33 +40,47 @@ func test_requirement_rooms_exist_in_plan() -> void:
 				assert_true(names.has(String(req["room"])), "%s: %s" % [id, req["room"]])
 
 
+func _requirement(id: String, kind: String) -> Dictionary:
+	for r: Dictionary in JobCatalog.job(id)["requirements"]:
+		if r["kind"] == kind:
+			return r
+	return {}
+
+
 func test_fix_tripping_kettle_trips_b6() -> void:
 	var inst: Installation = JobCatalog.start("fix_tripping")
 	assert_eq(_appliances(inst), "kettle")
 	var sim: Simulator = Simulator.new(CircuitBuilder.build(inst))
 	var b6: Breaker = sim.circuit.get_element("b6_1") as Breaker
-	for i: int in 600:
+	var seconds: float = float(_requirement("fix_tripping", "kettle_runs")["seconds"])
+	for i: int in int(seconds / 0.5):
 		sim.step(0.5)
-	assert_true(not b6.closed, "B6 trips under the kettle after about 4.5 minutes of sim time")
+	assert_true(not b6.closed, "B6 trips within the kettle_runs window")
 
 
-func _socket_pe_ends(inst: Installation) -> int:
+func _pe_cores_at(inst: Installation, socket: String) -> int:
 	var n: int = 0
 	for end: String in inst.connections.keys():
-		if end.contains(".PE/") and str(inst.connections[end]).ends_with("/PE") and not str(inst.connections[end]).begins_with("panel"):
+		if end.contains(".PE/") and inst.connections[end] == socket + "/PE":
 			n += 1
 	return n
 
 
 func test_fix_pe_loses_one_pe() -> void:
-	var full: Installation = AcceptanceBuilder.new(EditorController.new(Installation.new_default())).ctl.inst
-	var ctl: EditorController = EditorController.new(Installation.new_default())
-	var b: AcceptanceBuilder = AcceptanceBuilder.new(ctl)
-	b.insert_typical_panel()
-	b.main_switch(false)
-	b.build_kitchen()
-	assert_eq(_socket_pe_ends(JobCatalog.start("fix_pe")), _socket_pe_ends(ctl.inst) - 1)
-	assert_true(full != null)
+	var inst: Installation = JobCatalog.start("fix_pe")
+	assert_eq(_pe_cores_at(inst, "socket1"), 2)
+	assert_eq(_pe_cores_at(inst, "socket2"), 1, "socket 2 keeps only the PE of the outgoing cable")
+	assert_eq(_pe_cores_at(inst, "socket3"), 1)
+	assert_true(not inst.connections.has("c2.PE/b"), "PE core arriving at socket 2 is loose")
+
+
+func test_start_unknown_id_is_null() -> void:
+	assert_true(JobCatalog.start("nope") == null)
+
+
+func test_budget_covers_start_installation() -> void:
+	for id: String in JobCatalog.ids():
+		assert_true(float(JobCatalog.job(id)["budget"]) > JobCatalog.start(id).total_price(), id)
 
 
 func _appliances(inst: Installation) -> String:
@@ -74,8 +88,3 @@ func _appliances(inst: Installation) -> String:
 		if (inst.devices[id] as PlacedDevice).appliance != "":
 			return (inst.devices[id] as PlacedDevice).appliance
 	return ""
-
-
-func test_budget_covers_start_installation() -> void:
-	for id: String in JobCatalog.ids():
-		assert_true(float(JobCatalog.job(id)["budget"]) > JobCatalog.start(id).total_price(), id)

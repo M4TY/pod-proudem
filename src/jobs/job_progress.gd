@@ -15,7 +15,7 @@ func _init(path_: String = PATH) -> void:
 	if cfg.load(path) != OK:
 		return
 	for id: String in JobCatalog.ids():
-		_stars[id] = clampi(int(cfg.get_value(SECTION, id, 0)), 0, 3)
+		_stars[id] = _to_stars(cfg.get_value(SECTION, id, 0))
 
 
 func stars(id: String) -> int:
@@ -24,7 +24,7 @@ func stars(id: String) -> int:
 
 ## Keeps the best stars of the job and saves.
 func record(id: String, stars_: int) -> void:
-	if stars_ <= stars(id):
+	if not JobCatalog.ids().has(id) or stars_ <= stars(id):
 		return
 	_stars[id] = clampi(stars_, 0, 3)
 	var cfg: ConfigFile = ConfigFile.new()
@@ -44,3 +44,7 @@ func total_earned() -> float:
 	for id: String in _stars:
 		sum += roundf(float(JobCatalog.job(id)["reward"]) * stars(id) / 3.0)
 	return sum
+
+
+static func _to_stars(value: Variant) -> int:
+	return clampi(int(value), 0, 3) if typeof(value) == TYPE_INT else 0

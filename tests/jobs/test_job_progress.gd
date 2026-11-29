@@ -1,8 +1,8 @@
 extends TestCase
 
 
-func _path(name: String) -> String:
-	var p: String = "user://test_progress_%s.cfg" % name
+func _path(tag: String) -> String:
+	var p: String = "user://test_progress_%s.cfg" % tag
 	DirAccess.remove_absolute(p)
 	return p
 
@@ -52,4 +52,17 @@ func test_total_earned() -> void:
 	assert_near(pr.total_earned(), roundf(float(JobCatalog.job("hall_light")["reward"])), 1e-9)
 	pr.record("kitchen_sockets", 1)
 	assert_near(pr.total_earned(), roundf(float(JobCatalog.job("hall_light")["reward"])) + roundf(float(JobCatalog.job("kitchen_sockets")["reward"]) / 3.0), 1e-9)
+	DirAccess.remove_absolute(p)
+
+
+func test_unknown_id_ignored_and_bad_value_is_zero() -> void:
+	var p: String = _path("bad")
+	var f: FileAccess = FileAccess.open(p, FileAccess.WRITE)
+	f.store_string("[jobs]\nhall_light=\"abc\"\nkitchen_sockets=2\n")
+	f.close()
+	var pr: JobProgress = JobProgress.new(p)
+	assert_eq(pr.stars("hall_light"), 0)
+	assert_eq(pr.stars("kitchen_sockets"), 2)
+	pr.record("nope", 3)
+	assert_eq(pr.stars("nope"), 0)
 	DirAccess.remove_absolute(p)
