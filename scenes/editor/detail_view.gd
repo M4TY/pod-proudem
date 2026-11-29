@@ -7,6 +7,8 @@ const MeterDisplay := preload("res://scenes/editor/meter_display.gd")
 const TITLE_SIZE: int = 28
 const BUTTON_HEIGHT: int = 48
 const MENU_WIDTH: int = 300
+const MODULE_LABEL_SIZE: int = 17
+const MODULE_LABEL_MIN_SIZE: int = 12
 const MENU_ROW_LABEL_W: float = 150.0  # label column of the breaker rows, shared so B, C and RCBO buttons align
 const READING_REFRESH_S: float = 0.25  # the meter re-measures this often (circuit may change)
 const PROBE_R: float = 11.0
@@ -169,9 +171,16 @@ func setup(ctl_: EditorController) -> void:
 	_canvas.gui_input.connect(_on_canvas_input)
 	_canvas.mouse_exited.connect(func() -> void: _mouse = Vector2(-1000, -1000))
 	body.add_child(_canvas)
+	# the side column scrolls when it is taller than the window, so it never pushes the
+	# bottom bar (time, meter) off the screen; normally it fits and no scrollbar shows
+	var side_scroll: ScrollContainer = ScrollContainer.new()
+	side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	side_scroll.custom_minimum_size = Vector2(MENU_WIDTH, 0)
+	body.add_child(side_scroll)
 	var side: VBoxContainer = VBoxContainer.new()
-	side.custom_minimum_size = Vector2(MENU_WIDTH, 0)
-	body.add_child(side)
+	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	side.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	side_scroll.add_child(side)
 	_menu = VBoxContainer.new()
 	_menu.add_theme_constant_override("separation", 6)
 	side.add_child(_menu)
@@ -382,15 +391,34 @@ func _build_menu(d: PlacedDevice) -> void:
 	_typical_button = null
 	if d.id == Installation.PANEL_ID:
 		_menu_label(tr("Přidat přístroj:"))
-		_menu_button(tr("Hlavní vypínač"), func() -> void: dc.add_din("main_switch"))
-		_menu_button(tr("Chránič"), func() -> void: dc.add_din("rcd"))
+		var pair: HBoxContainer = _menu_row()
+		_menu_button(tr("Hlavní vypínač"), func() -> void: dc.add_din("main_switch"), pair)
+		_menu_button(tr("Chránič"), func() -> void: dc.add_din("rcd"), pair)
 		_menu_breaker_row(tr("Jistič B:"), "B")
 		_menu_breaker_row(tr("Jistič C:"), "C")
 		_menu_rcbo_row(tr("Chráničojistič:"))
-		_menu_label(tr("Přidat propojku:"))
-		_menu_button(tr("Propojka hnědá"), func() -> void: dc.add_jumper(Catalog.COLOR_L))
-		_menu_button(tr("Propojka modrá"), func() -> void: dc.add_jumper(Catalog.COLOR_N))
-		_menu_button(tr("Propojka zelenožlutá"), func() -> void: dc.add_jumper(Catalog.COLOR_PE))
+		# one row of three jumper buttons: the colour is the wire colour (L brown, N blue, PE green-yellow)
+		var jumpers: HBoxContainer = _menu_row()
+		var jl: Label = Label.new()
+		jl.text = tr("Propojka:")
+		jl.add_theme_font_size_override("font_size", 20)
+		jl.custom_minimum_size = Vector2(MENU_ROW_LABEL_W, 0)
+		jumpers.add_child(jl)
+		for j: Array in [[tr("hnědá"), Catalog.COLOR_L], [tr("modrá"), Catalog.COLOR_N], [tr("ZŽ"), Catalog.COLOR_PE]]:
+			var colour: Color = j[1]
+			var jb: Button = _menu_button(j[0], func() -> void: dc.add_jumper(colour), jumpers)
+			jb.alignment = HORIZONTAL_ALIGNMENT_CENTER
+			var dark_text: bool = colour.get_luminance() > 0.5
+			for st: String in ["normal", "hover", "pressed"]:
+				var sb: StyleBoxFlat = StyleBoxFlat.new()
+				sb.bg_color = colour.lightened(0.15) if st == "hover" else colour
+				sb.set_border_width_all(2)
+				sb.border_color = Color(0.55, 0.6, 0.7)
+				sb.set_corner_radius_all(4)
+				jb.add_theme_stylebox_override(st, sb)
+			for fc: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+				jb.add_theme_color_override(fc, Color.BLACK if dark_text else Color.WHITE)
+			jb.tooltip_text = tr("Propojka ") + String(j[0])
 		_menu.add_child(HSeparator.new())
 		_typical_button = _menu_button(tr("Vložit typickou sestavu"), func() -> void: dc.insert_typical())
 		_menu_help(tr("Páčka na přístroji = zapnout / vypnout. × = odebrat přístroj."))
@@ -448,7 +476,15 @@ func _menu_din_row(label: String, kind: String, curve: String, label_w: float) -
 	_menu.add_child(row)
 
 
-func _menu_button(text: String, fn: Callable) -> Button:
+## A row inside the side menu; buttons added to it share the width.
+func _menu_row() -> HBoxContainer:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	_menu.add_child(row)
+	return row
+
+
+func _menu_button(text: String, fn: Callable, parent: Container = null) -> Button:
 	var b: Button = Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)
@@ -456,7 +492,11 @@ func _menu_button(text: String, fn: Callable) -> Button:
 	b.add_theme_font_size_override("font_size", 20)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.pressed.connect(fn)
-	_menu.add_child(b)
+	if parent != null:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		parent.add_child(b)
+	else:
+		_menu.add_child(b)
 	return b
 
 
@@ -814,15 +854,14 @@ func _draw_modules(hov: Dictionary) -> void:
 		var id: String = dn["id"]
 		var r: Rect2 = _modules[id]
 		c.draw_style_box(_box_style(COL_MODULE, COL_BORDER, 2, 6), r)
-		# label, split into two lines when too wide
-		var words: PackedStringArray = str(dn["label"]).split(" ")
-		var lines: Array[String] = [str(dn["label"])]
-		if words.size() > 1 and _text_w(font, lines[0], 17) > r.size.x - 56.0:
-			lines = [words[0], " ".join(words.slice(1))]
-		var ly: float = r.position.y + 22.0
-		for line: String in lines:
-			c.draw_string(font, Vector2(r.get_center().x - _text_w(font, line, 17) / 2.0, ly), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, COL_INK)
-			ly += 19.0
+		# label on one line above the lever (a second line would hit the lever in a low window);
+		# the font shrinks until it fits between the module edge and the × button
+		var label: String = str(dn["label"])
+		var fs: int = MODULE_LABEL_SIZE
+		while fs > MODULE_LABEL_MIN_SIZE and _text_w(font, label, fs) > r.size.x - 56.0:
+			fs -= 1
+		c.draw_string(font, Vector2(r.get_center().x - _text_w(font, label, fs) / 2.0, r.position.y + 22.0), label,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, fs, COL_INK)
 		# lever: up = ZAP, down = VYP
 		var closed: bool = bool(ctl.device_state(id).get("closed", false))
 		var lever: Rect2 = _levers[id]

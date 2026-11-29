@@ -3,16 +3,16 @@ extends Control
 ## points, the big value (48 px), extra lines (clamp per-core breakdown) and the note below.
 ## The tester shows a neon lamp that glows orange on a phase. Draws only what show() is given.
 
-const WIDTH: float = 300.0
+const WIDTH: float = 340.0
 const PAD: float = 14.0
-const VALUE_SIZE: int = 48
+const VALUE_SIZE: int = 42
 const VALUE_MIN_SIZE: int = 26
 const MODE_SIZE: int = 20
 const PROBE_SIZE: int = 17
 const LINE_SIZE: int = 20
 const NOTE_SIZE: int = 18
 const LCD_INSET: float = 8.0
-const VERDICT_SIZE: int = 20
+const VERDICT_SIZE: int = 18
 
 const COL_CASE := Color(0.2, 0.21, 0.2)
 const COL_CASE_EDGE := Color(0.05, 0.05, 0.05)
