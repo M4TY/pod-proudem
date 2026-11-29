@@ -285,3 +285,27 @@ func test_rcd_test_current_returns_through_rcd() -> void:
 	assert_true(str(r["text"]).contains("vrací přes chránič"), r["text"])
 	assert_true(_rcd_closed(ctl, "fi1"), "RCD stays on")
 	assert_true(not _has_rcd_trip(ctl, "fi1"))
+
+
+func test_rcd_test_second_probe_on_n_refused() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var k1: String = setup[1]
+	var r: Dictionary = Revision.rcd_test(ctl, k1 + "/L", k1 + "/N")
+	assert_true(not r["ok"], str(r))
+	assert_true(not r["pass"], str(r))
+	assert_true(str(r["text"]).contains("na PE"), r["text"])
+	assert_true(not str(r["text"]).contains("vrací"), r["text"])
+	assert_true(_rcd_closed(ctl, "fi1"), "RCD stays on")
+	assert_true(not _has_rcd_trip(ctl, "fi1"))
+
+
+func test_pe_as_first_probe_refused() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var k1: String = setup[1]
+	var loop: Dictionary = Revision.loop_impedance(ctl, k1 + "/PE", k1 + "/L")
+	assert_true(str(loop["text"]).contains("První hrot"), loop["text"])
+	var rcd: Dictionary = Revision.rcd_test(ctl, k1 + "/PE", k1 + "/L")
+	assert_true(str(rcd["text"]).contains("První hrot"), rcd["text"])
+	assert_true(_rcd_closed(ctl, "fi1"))

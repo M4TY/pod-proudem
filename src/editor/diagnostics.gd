@@ -290,7 +290,7 @@ static func _open_sentence(ctl: EditorController, local: Dictionary, device_id: 
 			Kind.RCD:
 				if _faulty_appliance(inst, device_id):
 					return _tr("Chránič vybavil kvůli poruše spotřebiče v této zásuvce (průraz na kostru) — odpoj ho.")
-				return _tr("Chránič vybavil — najdi poruchu na okruzích za chráničem, pak ho zapni.")
+				return _tr("Chránič vybavil — najdi poruchu na okruzích za chráničem, pak ho zapni (nebo jsi ho vypnul či otestoval sám).")
 			Kind.BREAKER:
 				var is_rcbo: bool = _din_kind(ctl, str(e["el"])) == "rcbo"
 				if is_rcbo and _faulty_appliance(inst, device_id):

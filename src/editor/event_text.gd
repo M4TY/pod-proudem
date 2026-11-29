@@ -11,8 +11,9 @@ enum Level { INFO, TRIP, DANGER }
 static func describe(e: SimEvent, inst: Installation, siblings: Array[SimEvent] = []) -> String:
 	match e.type:
 		SimEvent.Type.BREAKER_MAGNETIC_TRIP:
-			return _tr("%s vypadl okamžitě při %.0f A. Magnetická spoušť jističe B reaguje na proud nad 5× jmenovitý — typicky zkrat.") \
-				% [_name(e.element_id, inst, "Jistič"), e.value]
+			var curve: String = _curve_of(e.element_id, inst)
+			return _tr("%s vypadl okamžitě při %.0f A. Magnetická spoušť jističe %s reaguje na proud nad %d× jmenovitý — typicky zkrat.") \
+				% [_name(e.element_id, inst, "Jistič"), e.value, curve, int(SimConstants.BREAKER_MAGNETIC_BY_CURVE[curve])]
 		SimEvent.Type.BREAKER_THERMAL_TRIP:
 			return _tr("%s vypadl přetížením v čase %s při %s A. Tepelná spoušť hlídá dlouhodobý proud nad 1,13× jmenovitý; čím větší přetížení, tím dřív vypadne.") \
 				% [_name(e.element_id, inst, "Jistič"), format_time(e.time), _num1(e.value)]
@@ -67,6 +68,18 @@ static func _name(id: String, inst: Installation, kind: String) -> String:
 		var dev_name: String = _tr("Rozvodnice") if dev == Installation.PANEL_ID else CircuitBuilder.display_name(inst, dev)
 		return "%s (%s)" % [dev_name, id.substr(dev.length() + 1)]
 	return n
+
+
+## Trip curve letter ("B"/"C") of a breaker element; an RCBO's breaker is "<din>.b". B when unknown.
+static func _curve_of(id: String, inst: Installation) -> String:
+	if inst == null or not inst.devices.has(Installation.PANEL_ID):
+		return "B"
+	var din_id: String = id.trim_suffix(".b")
+	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+		if str(dn["id"]) == din_id:
+			var curve: String = str(Catalog.din(dn["type"]).get("curve", "B"))
+			return curve if SimConstants.BREAKER_MAGNETIC_BY_CURVE.has(curve) else "B"
+	return "B"
 
 
 ## One decimal with a Czech decimal comma.

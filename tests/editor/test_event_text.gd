@@ -83,3 +83,15 @@ func test_levels() -> void:
 	assert_eq(EventText.level(_ev(SimEvent.Type.SHOCK, "x", 0.2, true)), EventText.Level.DANGER)
 	assert_eq(EventText.level(_ev(SimEvent.Type.SHOCK, "x", 0.01)), EventText.Level.INFO)
 	assert_eq(EventText.level(_ev(SimEvent.Type.CABLE_OVERLOAD, "c1.L", 30.0)), EventText.Level.INFO)
+
+
+func test_magnetic_trip_uses_real_curve() -> void:
+	var inst: Installation = _inst()
+	var c: String = inst.add_din("breaker_c16")
+	var rb: String = inst.add_din("rcbo_b16")
+	var tc: String = EventText.describe(_ev(SimEvent.Type.BREAKER_MAGNETIC_TRIP, c, 400.0), inst)
+	assert_true(tc.contains("jističe C") and tc.contains("10×"), tc)
+	var tb: String = EventText.describe(_ev(SimEvent.Type.BREAKER_MAGNETIC_TRIP, "b16_1", 400.0), inst)
+	assert_true(tb.contains("jističe B") and tb.contains("5×"), tb)
+	var tr_: String = EventText.describe(_ev(SimEvent.Type.BREAKER_MAGNETIC_TRIP, rb + ".b", 400.0), inst)
+	assert_true(tr_.contains("jističe B") and tr_.contains("5×"), tr_)

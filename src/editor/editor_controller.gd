@@ -43,6 +43,7 @@ var _autosave_sig: int = 0  # state_signature() of the last autosaved (or restor
 var _autosave_seen_sig: int = 0
 var _autosave_kwh: float = 0.0  # meter_kwh at the last autosave (or restore)
 var _autosave_idle: float = 0.0
+var _autosave_seen_state: int = 0  # state_signature() the idle timer last saw (meter-free)
 var backup_path: String = AUTOSAVE_BACKUP_PATH  # where New/Open back up a non-empty build
 
 
@@ -54,6 +55,7 @@ func _init(inst_: Installation) -> void:
 	_snapshot_revision = inst.revision
 	_autosave_sig = _autosave_fingerprint()
 	_autosave_seen_sig = _autosave_sig
+	_autosave_seen_state = state_signature()
 	_autosave_kwh = meter_kwh
 
 
@@ -378,13 +380,18 @@ func _autosave_fingerprint() -> int:
 func autosave_tick(real_dt: float, path: String) -> bool:
 	_sync()
 	var sig: int = _autosave_fingerprint()
+	var state: int = state_signature()
 	if sig == _autosave_sig:
 		_autosave_seen_sig = sig
+		_autosave_seen_state = state
 		_autosave_idle = 0.0
 		return false
-	if sig != _autosave_seen_sig:
-		_autosave_seen_sig = sig
+	# only a real model change restarts the timer; a running meter alone just marks the state dirty,
+	# so autosave still fires AUTOSAVE_DELAY after the last edit while a load runs at 10x/100x
+	if state != _autosave_seen_state:
+		_autosave_seen_state = state
 		_autosave_idle = 0.0
+	_autosave_seen_sig = sig
 	_autosave_idle += real_dt
 	if _autosave_idle < AUTOSAVE_DELAY:
 		return false
@@ -432,6 +439,7 @@ func restore_autosave(path: String) -> void:
 	_snapshot_revision = inst.revision
 	_autosave_sig = _autosave_fingerprint()
 	_autosave_seen_sig = _autosave_sig
+	_autosave_seen_state = state_signature()
 	_autosave_kwh = meter_kwh
 
 

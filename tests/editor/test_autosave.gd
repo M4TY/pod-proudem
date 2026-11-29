@@ -111,3 +111,24 @@ func test_failed_autosave_retries_and_keeps_signature() -> void:
 	_rm(good)
 	assert_true(ctl.autosave_tick(2.5, good), "still unsaved, saves to a good path")
 	_rm(good)
+
+
+func test_autosave_fires_while_meter_runs() -> void:
+	var p: String = _path("meter")
+	_rm(p)
+	var ctl: EditorController = _ctl()
+	var ids: Dictionary = AcceptanceBuilder.new(ctl).build_all()
+	ctl.tick(0.1)
+	ctl.autosave_tick(5.0, p)
+	ctl.autosave_tick(5.0, p)
+	_rm(p)
+	ctl.set_appliance(ids["k1"], "kettle")
+	ctl.speed = 100.0
+	var saved: bool = false
+	for i: int in range(40):
+		ctl.tick(0.1)  # the meter keeps changing every step
+		if ctl.autosave_tick(0.1, p):
+			saved = true
+			break
+	assert_true(saved, "autosave fires although the meter keeps running")
+	_rm(p)

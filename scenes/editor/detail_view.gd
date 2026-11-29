@@ -7,6 +7,7 @@ const MeterDisplay := preload("res://scenes/editor/meter_display.gd")
 const TITLE_SIZE: int = 28
 const BUTTON_HEIGHT: int = 48
 const MENU_WIDTH: int = 300
+const MENU_ROW_LABEL_W: float = 150.0  # label column of the breaker rows, shared so B, C and RCBO buttons align
 const READING_REFRESH_S: float = 0.25  # the meter re-measures this often (circuit may change)
 const PROBE_R: float = 11.0
 const END_BAND: float = 64.0  # px under the wire stubs for their labels
@@ -409,12 +410,12 @@ func _menu_label(text: String) -> void:
 
 ## Label plus one row of small side-by-side buttons, one per breaker of the given curve.
 func _menu_breaker_row(label: String, curve: String) -> void:
-	_menu_din_row(label, "breaker", curve, 100.0)
+	_menu_din_row(label, "breaker", curve, MENU_ROW_LABEL_W)
 
 
 ## Same row for the RCBO ratings (B10, B16, B20).
 func _menu_rcbo_row(label: String) -> void:
-	_menu_din_row(label, "rcbo", "B", 150.0)
+	_menu_din_row(label, "rcbo", "B", MENU_ROW_LABEL_W)
 
 
 func _menu_din_row(label: String, kind: String, curve: String, label_w: float) -> void:
@@ -431,7 +432,6 @@ func _menu_din_row(label: String, kind: String, curve: String, label_w: float) -
 			continue
 		var b: Button = Button.new()
 		b.text = "%s%d" % [curve, int(Catalog.din(t)["rating"])]
-		b.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)
 		b.custom_minimum_size = Vector2(44, BUTTON_HEIGHT)
 		b.focus_mode = Control.FOCUS_NONE
 		b.add_theme_font_size_override("font_size", 20)

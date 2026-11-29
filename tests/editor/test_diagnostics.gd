@@ -118,7 +118,7 @@ func test_diagnose_rcd_tripped() -> void:
 	ctl.toggle_din("fi1")
 	ctl.tick(0.1)
 	var lines: Array[String] = Diagnostics.explain(ctl, (setup[1] as Dictionary)["k1"])
-	assert_eq(lines[0], "Chránič vybavil — najdi poruchu na okruzích za chráničem, pak ho zapni.", _joined(lines))
+	assert_eq(lines[0], "Chránič vybavil — najdi poruchu na okruzích za chráničem, pak ho zapni (nebo jsi ho vypnul či otestoval sám).", _joined(lines))
 
 
 func test_diagnose_main_switch_off() -> void:
@@ -297,7 +297,7 @@ func test_diagnose_faulty_appliance_trips_rcd() -> void:
 	assert_true(not bool(ctl.device_state("fi1")["closed"]), "RCD tripped by the faulty washer")
 	var lines: Array[String] = Diagnostics.explain(ctl, k1)
 	assert_eq(lines[0], "Chránič vybavil kvůli poruše spotřebiče v této zásuvce (průraz na kostru) — odpoj ho.", _joined(lines))
-	assert_eq(Diagnostics.explain(ctl, (setup[1] as Dictionary)["k2"])[0], "Chránič vybavil — najdi poruchu na okruzích za chráničem, pak ho zapni.", "other sockets")
+	assert_eq(Diagnostics.explain(ctl, (setup[1] as Dictionary)["k2"])[0], "Chránič vybavil — najdi poruchu na okruzích za chráničem, pak ho zapni (nebo jsi ho vypnul či otestoval sám).", "other sockets")
 
 
 func test_diagnose_neutral_on_pe_without_rcd_on_circuit() -> void:

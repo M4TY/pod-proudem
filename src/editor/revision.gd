@@ -26,15 +26,13 @@ static func loop_impedance(ctl: EditorController, l_point: String, pe_point: Str
 	var base: Solution = MnaSolver.solve(copy)
 	if not base.ok:
 		return _unsolved()
+	if Diagnostics.conductor_of(ctl, l_point) == "pe":
+		return _refusal(_tr("První hrot patří na L (fázi), druhý na PE."))
 	if not _is_live(ctl, base, l_point):
 		return _refusal(_tr("Bez napětí — smyčku změříš jen na zapnutém okruhu."))
-	match Diagnostics.conductor_of(ctl, pe_point):
-		"pe":
-			pass
-		"l", "n":
-			return _refusal(_tr("Druhý hrot je na fázi nebo nuláku — smyčku měř mezi L a ochranným vodičem, dej ho na PE."))
-		_:
-			return _refusal(_tr("PE není připojené — smyčku nelze změřit a ochrana před dotykem nefunguje."))
+	var pe_refusal: String = _pe_probe_refusal(ctl, pe_point, _tr("smyčku"))
+	if not pe_refusal.is_empty():
+		return _refusal(pe_refusal)
 	var u0: float = absf(base.voltage_between(l_point, pe_point))
 	if u0 < SimConstants.TESTER_THRESHOLD:
 		return _refusal(_tr("Mezi hroty není napětí — smyčku měř mezi fází a ochranným vodičem PE."))
@@ -148,8 +146,13 @@ static func rcd_test(ctl: EditorController, l_point: String, pe_point: String) -
 	var base: Solution = MnaSolver.solve(copy)
 	if not base.ok:
 		return _unsolved()
+	if Diagnostics.conductor_of(ctl, l_point) == "pe":
+		return _refusal(_tr("První hrot patří na L (fázi), druhý na PE."))
 	if not _is_live(ctl, base, l_point):
 		return _refusal(_tr("Bez napětí — chránič otestuješ jen na zapnutém okruhu."))
+	var pe_refusal: String = _pe_probe_refusal(ctl, pe_point, _tr("chránič"), true)
+	if not pe_refusal.is_empty():
+		return _refusal(pe_refusal)
 	var rcd_id: String = Diagnostics.phase_protections(ctl, l_point)["rcd"]
 	if rcd_id.is_empty():
 		var none: String = _tr("Okruh není za chráničem.")
@@ -198,6 +201,25 @@ static func format_megaohm(r: float) -> String:
 
 
 # ---- helpers ----
+
+## "" when the second probe is on the PE conductor; otherwise the Czech refusal. `what` names the
+## measurement ("smyčku", "chránič"). A probe that is not a PE point but reaches no conductor is
+## still told to go to PE; only a PE point that reaches nothing means PE is not connected.
+## With `allow_miswired_pe` a PE terminal whose conductor turns out to be N (PE joined to N) is let through:
+## the RCD test then explains that the test current returns through the RCD.
+static func _pe_probe_refusal(ctl: EditorController, pe_point: String, what: String, allow_miswired_pe: bool = false) -> String:
+	var is_pe_point: bool = pe_point.ends_with("/PE") or pe_point.contains(".PE/") or pe_point == Diagnostics.BAR_PE
+	match Diagnostics.conductor_of(ctl, pe_point):
+		"pe":
+			return ""
+		"n" when allow_miswired_pe and is_pe_point:
+			return ""
+		"l", "n":
+			return _tr("Druhý hrot je na fázi nebo nuláku — %s měř mezi L a ochranným vodičem, dej ho na PE.") % what
+	if is_pe_point:
+		return _tr("PE není připojené — %s nelze změřit a ochrana před dotykem nefunguje.") % what
+	return _tr("Druhý hrot není na ochranném vodiči — dej ho na PE.")
+
 
 ## A copy of the live circuit with the same runtime state, supply and earth paths included.
 static func _live_copy(ctl: EditorController) -> Circuit:
