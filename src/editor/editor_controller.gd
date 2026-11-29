@@ -23,6 +23,7 @@ var move_from: String = ""  # device picked up by the MOVE tool, "" = none
 var events: Array[SimEvent] = []
 var sounds: Array[String] = []  # sound names to play; the editor screen drains this every frame
 var message: String = ""
+var job_id: String = ""  # active job (JobCatalog id); "" = free build
 var last_shock: SimEvent = null  # latest electric shock (null = none); the UI flashes when it is set
 var cable_draft: PackedVector2Array = PackedVector2Array()
 var cable_from: String = ""
@@ -434,7 +435,7 @@ func sync() -> void:
 func save_to(path: String) -> bool:
 	checkpoint()
 	_sync()
-	var err: String = SaveFile.write(path, inst, sim.circuit, meter_kwh)
+	var err: String = SaveFile.write(path, inst, sim.circuit, meter_kwh, job_id)
 	message = err if not err.is_empty() else tr("Uloženo.")
 	return err.is_empty()
 
@@ -448,6 +449,7 @@ func load_from(path: String) -> bool:
 	_backup_current()
 	_replace_model(res["inst"], res["switching"])
 	meter_kwh = float(res["meter_kwh"])
+	job_id = String(res.get("job", ""))
 	message = tr("Načteno.")
 	return true
 
@@ -479,7 +481,7 @@ func autosave_tick(real_dt: float, path: String) -> bool:
 	if _autosave_idle < AUTOSAVE_DELAY:
 		return false
 	_autosave_idle = 0.0  # on failure this also makes the next attempt wait AUTOSAVE_DELAY
-	var err: String = SaveFile.write(path, inst, sim.circuit, meter_kwh)
+	var err: String = SaveFile.write(path, inst, sim.circuit, meter_kwh, job_id)
 	if not err.is_empty():
 		message = tr("Automatické uložení selhalo: ") + err
 		return false
@@ -494,7 +496,7 @@ func autosave_force(path: String) -> void:
 	var sig: int = _autosave_fingerprint()
 	if sig == _autosave_sig and is_equal_approx(meter_kwh, _autosave_kwh):
 		return
-	var err: String = SaveFile.write(path, inst, sim.circuit, meter_kwh)
+	var err: String = SaveFile.write(path, inst, sim.circuit, meter_kwh, job_id)
 	if err.is_empty():
 		_autosave_sig = sig
 		_autosave_kwh = meter_kwh
@@ -517,6 +519,7 @@ func restore_autosave(path: String) -> bool:
 		DirAccess.rename_absolute(ProjectSettings.globalize_path(path), ProjectSettings.globalize_path(bad))
 		_replace_model(Installation.new_default(), {})
 		meter_kwh = 0.0
+		job_id = ""
 		message = tr("Automatické uložení je poškozené, začínáš znovu.")
 	_undo_stack.clear()
 	_redo_stack.clear()
@@ -534,7 +537,47 @@ func new_installation(plan_id: String = FloorPlan.PLAN_KITCHEN) -> void:
 	var backed_up: bool = _backup_current()
 	_replace_model(Installation.new_default(plan_id), {})
 	meter_kwh = 0.0
+	job_id = ""
 	message = tr("Nová stavba. Předchozí je zálohovaná.") if backed_up else tr("Nová stavba.")
+
+
+## Starts a job: like new_installation, but with the job's start state. Undo cannot step back
+## into the previous build. An unknown id changes nothing.
+func start_job(id: String) -> void:
+	var start: Installation = JobCatalog.start(id)
+	if start == null:
+		message = tr("Neznámá zakázka.")
+		return
+	checkpoint()
+	var backed_up: bool = _backup_current()
+	_replace_model(start, {})
+	meter_kwh = 0.0
+	job_id = id
+	_undo_stack.clear()
+	_redo_stack.clear()
+	_snapshot = InstallationIO.to_dict(inst)
+	_snapshot_revision = inst.revision
+	message = String(JobCatalog.job(id)["title"])
+	if backed_up:
+		message += " " + tr("Předchozí stavba je zálohovaná.")
+
+
+## Checklist of the active job without scoring; {} when there is no job.
+func check_job() -> Dictionary:
+	if job_id.is_empty():
+		return {}
+	_sync()
+	return JobChecker.evaluate(inst, job_id)
+
+
+## Scores the active job: records the stars when it passed. {} when there is no job.
+func submit_job(progress: JobProgress) -> Dictionary:
+	var res: Dictionary = check_job()
+	if res.is_empty():
+		return {}
+	if bool(res["passed"]):
+		progress.record(job_id, int(res["stars"]))
+	return res
 
 
 ## True when the plan has rooms or doors that no catalogue map has (a hand-painted plan).
@@ -554,7 +597,7 @@ func _backup_current() -> bool:
 			and not _plan_painted():
 		return false
 	_sync()
-	return SaveFile.write(backup_path, inst, sim.circuit, meter_kwh).is_empty()
+	return SaveFile.write(backup_path, inst, sim.circuit, meter_kwh, job_id).is_empty()
 
 
 ## Replaces the model in place and starts a fresh simulation (no heat or damage carried over).
