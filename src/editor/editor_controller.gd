@@ -584,6 +584,11 @@ func restore_free_build() -> bool:
 	if not has_free_build() or not load_from(free_build_path):
 		return false
 	job_id = ""
+	# like a job start: undo must not step back into the job (it would keep job_id "")
+	_undo_stack.clear()
+	_redo_stack.clear()
+	_snapshot = _snap()
+	_snapshot_revision = inst.revision
 	message = tr("Pokračuješ ve své volné stavbě.")
 	return true
 

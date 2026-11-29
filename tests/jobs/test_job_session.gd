@@ -211,3 +211,18 @@ func test_submit_reports_progress_save_failure() -> void:
 	assert_true(pr.stars("kitchen_sockets") > 0, "stars kept in memory")
 	assert_eq(c.message, "Postup se nepodařilo uložit.")
 	_cleanup()
+
+
+func test_restore_free_build_is_not_undoable_into_the_job() -> void:
+	var p: String = "user://test_free_build_undo.elektro"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	var c: EditorController = EditorController.new(Installation.new_default())
+	c.free_build_path = p
+	c.backup_path = "user://test_free_build_undo_prev.elektro"
+	AcceptanceBuilder.new(c).place("socket", Vector2(1.0, 0.0))
+	c.start_job("hall_light")
+	assert_true(c.restore_free_build())
+	assert_eq(c.job_id, "")
+	assert_true(not c.can_undo(), "no undo back into the job")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(c.backup_path))
