@@ -375,6 +375,30 @@ func remove_din(id: String) -> void:
 		ctl.message = ""
 
 
+## Front cover on/off. Probes and a half-chosen wire end are dropped: they sit under the cover.
+func set_cover(on: bool) -> void:
+	if _panel_only() and ctl.inst.set_panel_cover(on):
+		clear_probes()
+		selected_end = ""
+		ctl.message = ""
+
+
+func set_din_label(id: String, text: String) -> void:
+	if _panel_only():
+		ctl.inst.set_din_label(id, text)
+
+
+## The T button on an RCD / RCBO: makes a test residual current, so a working device trips.
+func press_test(id: String) -> void:
+	if not _panel_only():
+		return
+	if bool(ctl.device_state(id).get("closed", false)):
+		ctl.toggle_din(id)
+		ctl.message = tr("Testovací tlačítko T: chránič vypnul, takže funguje. Zapni ho zase páčkou.")
+	else:
+		ctl.message = tr("Chránič je vypnutý, test nic neudělá. Nejdřív ho zapni.")
+
+
 ## Drag on the rail: puts the device at `index` (0 = leftmost).
 func move_din(id: String, index: int) -> void:
 	if _panel_only() and ctl.inst.move_din(id, index):

@@ -17,6 +17,7 @@ static func to_dict(inst: Installation) -> Dictionary:
 			"wagos": d.wagos.duplicate(true),
 			"din": d.din.duplicate(true),
 			"appliance": d.appliance,
+			"cover": d.cover,
 		})
 	var cables: Array = []
 	for id: String in inst.cables:
@@ -121,6 +122,7 @@ static func _parse(d: Dictionary) -> Variant:
 		pd.type_id = e["type_id"]
 		pd.position = _to_vec(e["position"])
 		pd.appliance = e["appliance"]
+		pd.cover = e.get("cover") is bool and bool(e["cover"])  # missing in older saves
 		if not pd.appliance.is_empty() and Catalog.appliance(pd.appliance).is_empty():
 			return _bad(TranslationServer.translate("neznámý spotřebič „%s“") % pd.appliance)
 		for wg: Variant in e["wagos"]:
@@ -134,7 +136,10 @@ static func _parse(d: Dictionary) -> Variant:
 				return malformed
 			if Catalog.din(dn["type"]).is_empty():
 				return _bad(TranslationServer.translate("neznámý přístroj na DIN liště „%s“") % dn["type"])
-			pd.din.append({"id": dn["id"], "type": dn["type"]})
+			var entry: Dictionary = {"id": dn["id"], "type": dn["type"]}
+			if dn.get("label") is String and not String(dn["label"]).strip_edges().is_empty():
+				entry["label"] = String(dn["label"]).strip_edges().left(Installation.DIN_LABEL_MAX)
+			pd.din.append(entry)
 		inst.devices[pd.id] = pd
 	if not inst.devices.has(Installation.PANEL_ID):
 		return _bad(TranslationServer.translate("chybí rozvodnice"))

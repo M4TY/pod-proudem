@@ -9,7 +9,6 @@ const BUTTON_HEIGHT: int = 48
 const MENU_WIDTH: int = 300
 const MODULE_LABEL_SIZE: int = 17
 const DRAG_THRESHOLD: float = 6.0  # px the mouse must travel before a press on a module becomes a drag
-const MODULE_LABEL_MIN_SIZE: int = 12
 const MENU_ROW_LABEL_W: float = 150.0  # label column of the breaker rows, shared so B, C and RCBO buttons align
 const READING_REFRESH_S: float = 0.25  # the meter re-measures this often (circuit may change)
 const PROBE_R: float = 11.0
@@ -53,9 +52,6 @@ const COL_HOVER := Color(0.1, 0.45, 1.0)
 const COL_FREE := Color(0.1, 0.45, 1.0, 0.35)
 const COL_PE_STRIPE := Color(0.1, 0.55, 0.2)
 const COL_COPPER := Color(0.85, 0.55, 0.3)
-const COL_RAIL := Color(0.66, 0.68, 0.71)
-const COL_RAIL_DARK := Color(0.45, 0.47, 0.5)
-const COL_MODULE := Color(0.98, 0.98, 0.97)
 const COL_ON := Color(0.12, 0.62, 0.25)
 const COL_OFF := Color(0.85, 0.15, 0.12)
 const COL_SCREW := Color(0.78, 0.78, 0.8)
@@ -104,6 +100,12 @@ var _caps: Array[Dictionary] = []  # ends of jumpers wired on both sides: {"id",
 var _levers: Dictionary = {}  # din id -> Rect2
 var _removers: Dictionary = {}  # din id -> Vector2 (centre of the × button)
 var _modules: Dictionary = {}  # din id -> Rect2
+var _tests: Dictionary = {}  # din id -> Rect2 of the T button (RCD / RCBO only)
+var _slots: Dictionary = {}  # din id -> Rect2 of its field on the cover's label strip
+var _placeholders: Dictionary = {}  # din id -> grey hint for an empty label (what the breaker feeds)
+var _menu_cover: bool = false  # cover state the side menu was built for
+var _label_edit: LineEdit  # typing a label on the cover strip
+var _label_edit_id: String = ""  # din id being labelled, "" = not editing
 var _bar_used: Dictionary = {}  # "<bar point>:<screw>" -> true, screws taken in this draw
 
 
@@ -173,6 +175,18 @@ func setup(ctl_: EditorController) -> void:
 	_canvas.gui_input.connect(_on_canvas_input)
 	_canvas.mouse_exited.connect(func() -> void: _mouse = Vector2(-1000, -1000))
 	body.add_child(_canvas)
+	_label_edit = LineEdit.new()
+	_label_edit.visible = false
+	_label_edit.max_length = Installation.DIN_LABEL_MAX
+	_label_edit.placeholder_text = tr("např. Kuchyň zásuvky")
+	_label_edit.add_theme_font_size_override("font_size", 18)
+	_label_edit.text_submitted.connect(func(_t: String) -> void: _finish_label(true))
+	_label_edit.focus_exited.connect(func() -> void: _finish_label(true))
+	_label_edit.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventKey and (ev as InputEventKey).pressed and (ev as InputEventKey).keycode == KEY_ESCAPE:
+			_finish_label(false)
+			_label_edit.accept_event())
+	_canvas.add_child(_label_edit)
 	# the side column scrolls when it is taller than the window, so it never pushes the
 	# bottom bar (time, meter) off the screen; normally it fits and no scrollbar shows
 	var side_scroll: ScrollContainer = ScrollContainer.new()
@@ -242,6 +256,8 @@ func setup(ctl_: EditorController) -> void:
 ## Called every frame by the editor.
 func refresh() -> void:
 	visible = ctl.detail_device != ""
+	if not visible or ctl.detail_device != _device:
+		_finish_label(false)
 	if not visible:
 		_device = ""
 		dc = null
@@ -254,6 +270,8 @@ func refresh() -> void:
 		dc.selected_end = ""
 	_message.text = ctl.message if not ctl.message.is_empty() else " "
 	_message_box.modulate.a = 0.0 if ctl.message.is_empty() else 1.0
+	if _is_panel() and ctl.inst.panel_cover() != _menu_cover:
+		_build_menu(ctl.inst.devices[_device])
 	if _typical_button != null:
 		_typical_button.disabled = not dc.can_insert_typical()
 	_reading_age += get_process_delta_time()
@@ -389,7 +407,15 @@ func _build_menu(d: PlacedDevice) -> void:
 	for ch: Node in _menu.get_children():
 		ch.queue_free()
 	_typical_button = null
+	_menu_cover = d.id == Installation.PANEL_ID and d.cover
 	if d.id == Installation.PANEL_ID:
+		var cover_b: Button = _menu_button(tr("🔓  Sundat kryt") if d.cover else tr("🔒  Nasadit kryt"),
+			func() -> void: dc.set_cover(not ctl.inst.panel_cover()))
+		cover_b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		if d.cover:
+			_menu_help(tr("Pod krytem jsou vidět jen páčky a lišta se štítky. Klikni na štítek a napiš, co jistič jistí. Žluté T na chrániči ho otestuje. Zapojovat a měřit jde až po sundání krytu."))
+			return
+		_menu.add_child(HSeparator.new())
 		_menu_label(tr("Přidat přístroj:"))
 		var pair: HBoxContainer = _menu_row()
 		_menu_button(tr("Hlavní vypínač"), func() -> void: dc.add_din("main_switch"), pair)
@@ -517,6 +543,15 @@ func _ensure_layout() -> void:
 		return
 	_layout_key = key
 	_layout = dc.layout()
+	_placeholders.clear()
+	if _is_panel():
+		for dn: Dictionary in _layout["din"]:
+			var names: Array[String] = []
+			for dev: String in Diagnostics.breaker_reach(ctl, dn["id"])["devices"]:
+				var pd: PlacedDevice = ctl.inst.devices.get(dev)
+				if pd != null and pd.type_id in ["socket", "light"]:
+					names.append(CircuitBuilder.display_name(ctl.inst, dev))
+			_placeholders[dn["id"]] = ", ".join(names)
 	_din_terms.clear()
 	for dn: Dictionary in _layout["din"]:
 		var ins: Array[String] = []
@@ -539,6 +574,38 @@ func _is_panel() -> bool:
 	return _device == Installation.PANEL_ID
 
 
+func _covered() -> bool:
+	return _is_panel() and ctl.inst.panel_cover()
+
+
+func _rail_rect() -> Rect2:
+	var area: Vector2 = _plan_area()
+	var band: Vector2 = _module_band()
+	var y: float = (band.x + band.y) / 2.0
+	return Rect2(area.x * 0.14, y - 20.0, area.x * 0.7, 40.0)
+
+
+## The panel box: around the rail, the device terminals and the N / PE bars.
+func _box_rect() -> Rect2:
+	var area: Vector2 = _plan_area()
+	var band: Vector2 = _module_band()
+	var top: float = maxf(6.0, band.x - 8.0 - TERM_H - 80.0)  # room for the wire loops above the terminals
+	return Rect2(area.x * 0.125, top, area.x * 0.78, area.y * 0.78 + BAR_H / 2.0 + 26.0 - top)
+
+
+## Opening in the cover for the device fronts.
+func _window_rect() -> Rect2:
+	var band: Vector2 = _module_band()
+	var rail: Rect2 = _rail_rect()
+	return Rect2(rail.position.x, band.x - 4.0, rail.size.x, band.y - band.x + 8.0)
+
+
+## Label strip on the cover, under the window.
+func _strip_rect() -> Rect2:
+	var w: Rect2 = _window_rect()
+	return Rect2(w.position.x, w.end.y + 12.0, w.size.x, 36.0)
+
+
 ## Vertical band of the DIN modules in the panel (px).
 func _module_band() -> Vector2:
 	var h: float = _plan_area().y
@@ -551,6 +618,9 @@ func _build_geometry() -> void:
 	_modules.clear()
 	_levers.clear()
 	_removers.clear()
+	_tests.clear()
+	_slots.clear()
+	var strip: Rect2 = _strip_rect()
 	var font: Font = _canvas.get_theme_default_font()
 	var band: Vector2 = _module_band()
 	for dn: Dictionary in _layout["din"]:
@@ -561,6 +631,10 @@ func _build_geometry() -> void:
 		var lever: Rect2 = Rect2(r.get_center() - Vector2(15.0, 26.0), Vector2(30.0, 60.0))
 		_levers[dn["id"]] = lever
 		_removers[dn["id"]] = r.position + Vector2(w - 14.0, 14.0)
+		var kind: String = str(Catalog.din(dn["type"]).get("kind", ""))
+		if kind in ["rcd", "rcbo"]:
+			_tests[dn["id"]] = Rect2(lever.end.x + 22.0, lever.get_center().y, PanelDrawing.TEST_SIZE, PanelDrawing.TEST_SIZE)
+		_slots[dn["id"]] = Rect2(r.position.x, strip.position.y, r.size.x + MODULE_GAP, strip.size.y)
 	var wago_i: int = 0
 	var wago_rows: int = maxi(1, int(area.y * 0.6 / WAGO_STEP))
 	for p: Dictionary in _layout["points"]:
@@ -771,6 +845,21 @@ func _on_canvas_input(event: InputEvent) -> void:
 
 func _click(pos: Vector2) -> void:
 	var hit: Dictionary = _hit(pos)
+	match str(hit.get("kind", "")):
+		"test":
+			dc.press_test(hit["id"])
+			return
+		"label":
+			_start_label(hit["id"])
+			return
+	if _covered():
+		match str(hit.get("kind", "")):
+			"lever":
+				ctl.toggle_din(hit["id"])
+			_:
+				if _box_rect().has_point(pos) or not hit.is_empty():
+					ctl.message = tr("Pod krytem nejde zapojovat ani měřit. Nejdřív sundej kryt (vpravo).")
+		return
 	if dc.mode != DetailController.DetailMode.WIRE:
 		# instruments only measure: points and ends are probed, levers still switch
 		match str(hit.get("kind", "")):
@@ -798,6 +887,20 @@ func _click(pos: Vector2) -> void:
 
 
 func _hit(pos: Vector2) -> Dictionary:
+	for id: String in _tests:
+		if (_tests[id] as Rect2).grow(4.0).has_point(pos):
+			return {"kind": "test", "id": id}
+	if _covered():
+		for id: String in _levers:
+			if (_levers[id] as Rect2).grow(10.0).has_point(pos):
+				return {"kind": "lever", "id": id}
+		for id: String in _slots:
+			if (_slots[id] as Rect2).has_point(pos):
+				return {"kind": "label", "id": id}
+		for e: Dictionary in _ends:  # cable stubs under the box stay visible but do nothing
+			if (e["hit"] as Rect2).has_point(pos):
+				return {"kind": "end_covered", "id": e["id"]}
+		return {}
 	for id: String in _removers:
 		if dc.mode == DetailController.DetailMode.WIRE and (_removers[id] as Vector2).distance_to(pos) <= 14.0:
 			return {"kind": "remove", "id": id}
@@ -880,6 +983,7 @@ func _draw_canvas() -> void:
 	var c: Control = _canvas
 	c.draw_style_box(_box_style(COL_CANVAS, COL_BORDER, 0, 6), Rect2(Vector2.ZERO, c.size))
 	if _is_panel():
+		PanelDrawing.draw_enclosure(c, _box_rect())
 		_draw_rail()
 		_draw_meter()
 	_draw_links()  # also places the jumper caps, so hover is resolved after it
@@ -888,8 +992,11 @@ func _draw_canvas() -> void:
 		_draw_modules(hov)
 		_draw_drag()
 	_draw_points(hov)
+	if _covered():
+		_draw_cover(hov)
 	_draw_ends(hov)
-	_draw_caps(hov)
+	if not _covered():
+		_draw_caps(hov)
 	_draw_probes()
 	_draw_tooltip(hov)
 
@@ -920,17 +1027,8 @@ func _draw_meter() -> void:
 
 func _draw_rail() -> void:
 	var c: Control = _canvas
-	var area: Vector2 = _plan_area()
-	var band: Vector2 = _module_band()
-	var y: float = (band.x + band.y) / 2.0
-	var rail: Rect2 = Rect2(area.x * 0.12, y - 20.0, area.x * 0.7, 40.0)
-	c.draw_rect(rail, COL_RAIL)
-	c.draw_rect(Rect2(rail.position.x, y - 20.0, rail.size.x, 5.0), COL_RAIL_DARK)
-	c.draw_rect(Rect2(rail.position.x, y + 15.0, rail.size.x, 5.0), COL_RAIL_DARK)
-	var sx: float = rail.position.x + 20.0
-	while sx < rail.end.x - 20.0:
-		c.draw_rect(Rect2(sx, y - 5.0, 22.0, 10.0), COL_RAIL_DARK)
-		sx += 60.0
+	var rail: Rect2 = _rail_rect()
+	PanelDrawing.draw_rail(c, rail)
 	if (_layout["din"] as Array).is_empty():
 		var font: Font = c.get_theme_default_font()
 		var t: String = tr("Prázdná DIN lišta — přístroje přidáš vpravo.")
@@ -941,41 +1039,69 @@ func _draw_rail() -> void:
 func _draw_modules(hov: Dictionary) -> void:
 	var c: Control = _canvas
 	var font: Font = c.get_theme_default_font()
+	var kind_hot: String = str(hov.get("kind", ""))
 	for dn: Dictionary in _layout["din"]:
 		var id: String = dn["id"]
 		var r: Rect2 = _modules[id]
-		c.draw_style_box(_box_style(COL_MODULE, COL_BORDER, 2, 6), r)
-		# label on one line above the lever (a second line would hit the lever in a low window);
-		# the font shrinks until it fits between the module edge and the × button
-		var label: String = str(dn["label"])
-		var fs: int = MODULE_LABEL_SIZE
-		while fs > MODULE_LABEL_MIN_SIZE and _text_w(font, label, fs) > r.size.x - 56.0:
-			fs -= 1
-		c.draw_string(font, Vector2(r.get_center().x - _text_w(font, label, fs) / 2.0, r.position.y + 22.0), label,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, fs, COL_INK)
-		# lever: up = ZAP, down = VYP
-		var closed: bool = bool(ctl.device_state(id).get("closed", false))
-		var lever: Rect2 = _levers[id]
-		var slot: Rect2 = Rect2(lever.position + Vector2(6.0, 0.0), Vector2(lever.size.x - 12.0, lever.size.y))
-		c.draw_style_box(_box_style(Color(0.2, 0.2, 0.22), Color(0, 0, 0, 0), 0, 4), slot)
-		var hh: float = 24.0
-		var handle: Rect2 = Rect2(lever.position.x - 4.0, lever.position.y if closed else lever.end.y - hh, lever.size.x + 8.0, hh)
-		if str(hov.get("kind", "")) == "lever" and hov["id"] == id:
-			c.draw_style_box(_box_style(Color(0, 0, 0, 0), COL_HOVER, 3, 6), handle.grow(4.0))
-		c.draw_style_box(_box_style(COL_ON if closed else COL_OFF, Color(0, 0, 0, 0.5), 2, 4), handle)
-		var st: String = tr("ZAP") if closed else tr("VYP")
-		c.draw_string(font, Vector2(r.get_center().x - _text_w(font, st, 18) / 2.0, lever.end.y + 22.0), st,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 18, COL_ON if closed else COL_OFF)
-		# remove button (wiring mode only)
-		if dc.mode != DetailController.DetailMode.WIRE:
+		var spec: Dictionary = Catalog.din(dn["type"])
+		var kind: String = str(spec.get("kind", ""))
+		var rating: String = ""
+		if kind == "main_switch":
+			rating = "%d A" % int(spec["rating"])
+		elif kind in ["rcd", "rcbo"]:
+			rating = "30 mA"
+		PanelDrawing.draw_module(c, font, r, _levers[id], _tests.get(id, Rect2()), kind, str(dn["label"]), rating,
+			bool(ctl.device_state(id).get("closed", false)),
+			kind_hot == "lever" and hov["id"] == id, kind_hot == "test" and hov["id"] == id)
+		# remove button (wiring mode only, not under the cover)
+		if dc.mode != DetailController.DetailMode.WIRE or _covered():
 			continue
 		var rc: Vector2 = _removers[id]
-		var hot: bool = str(hov.get("kind", "")) == "remove" and hov["id"] == id
+		var hot: bool = kind_hot == "remove" and hov["id"] == id
 		c.draw_circle(rc, 11.0, COL_OFF if hot else Color(0.82, 0.82, 0.84))
 		var k: float = 4.5
 		var xc: Color = Color.WHITE if hot else COL_MUTED_INK
 		c.draw_line(rc + Vector2(-k, -k), rc + Vector2(k, k), xc, 2.0, true)
 		c.draw_line(rc + Vector2(-k, k), rc + Vector2(k, -k), xc, 2.0, true)
+
+
+func _draw_cover(hov: Dictionary) -> void:
+	var mods: Array[Rect2] = []
+	var slots: Array = []
+	for dn: Dictionary in _layout["din"]:
+		var id: String = dn["id"]
+		mods.append(_modules[id])
+		slots.append({"rect": _slots[id], "text": ctl.inst.din_label(id),
+			"placeholder": _placeholders.get(id, ""),
+			"hot": str(hov.get("kind", "")) == "label" and hov["id"] == id})
+	PanelDrawing.draw_cover(_canvas, _canvas.get_theme_default_font(), _box_rect(), _window_rect(), mods,
+		_strip_rect(), slots)
+	# the window shows the device fronts: draw them again on top of the plate
+	_draw_modules(hov)
+
+
+## Opens the text field over the label of `id`.
+func _start_label(id: String) -> void:
+	_label_edit_id = id
+	var r: Rect2 = _slots[id]
+	_label_edit.position = Vector2(r.position.x - 20.0, r.position.y - 4.0)
+	_label_edit.size = Vector2(maxf(r.size.x + 40.0, 220.0), r.size.y + 8.0)
+	_label_edit.text = ctl.inst.din_label(id)
+	_label_edit.visible = true
+	_label_edit.grab_focus()
+	_label_edit.select_all()
+
+
+## Closes the text field; save = keep what was typed.
+func _finish_label(save: bool) -> void:
+	if _label_edit == null or _label_edit_id.is_empty():
+		return
+	var id: String = _label_edit_id
+	_label_edit_id = ""  # first: hiding the field fires focus_exited again
+	if save and dc != null:
+		dc.set_din_label(id, _label_edit.text)
+	_label_edit.visible = false
+	_canvas.queue_redraw()
 
 
 func _point_ends() -> Dictionary:
@@ -1229,6 +1355,10 @@ func _draw_tooltip(hov: Dictionary) -> void:
 			text = tr("Odebrat přístroj")
 		"module":
 			text = tr("Táhni = přesunout na liště")
+		"test":
+			text = tr("Testovací tlačítko T")
+		"label":
+			text = tr("Klik = napsat štítek")
 	if not _drag_din.is_empty():
 		text = ""
 	if text.is_empty():

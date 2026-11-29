@@ -92,6 +92,12 @@ func _ready() -> void:
 			await get_tree().process_frame
 			await get_tree().process_frame
 			detail.demo_drag("b10_1", detail.get_canvas_size().x * 0.62)
+		elif shot_name == "panel_cover":
+			_build_detail_panel()
+			ctl.inst.set_din_label("b16_1", "Kuchyň zásuvky")
+			ctl.inst.set_din_label("fi1", "Chránič 30 mA")
+			detail.dc.set_cover(true)
+			_refresh()
 		elif shot_name == "main_menu":
 			_show_menu(true)
 		elif shot_name == "flat_2kk":

@@ -3,6 +3,7 @@ extends RefCounted
 ## Pure-data installation model: devices, cables, wires and the connections between them.
 
 const PANEL_ID: String = "panel"
+const DIN_LABEL_MAX: int = 24  # characters on one label under a DIN device
 
 var plan: FloorPlan
 var devices: Dictionary = {}  # id -> PlacedDevice
@@ -281,6 +282,45 @@ func move_din(id: String, index: int) -> bool:
 		var dn: Dictionary = panel.din[i]
 		panel.din.remove_at(i)
 		panel.din.insert(target, dn)
+		_touch()
+		return true
+	return false
+
+
+## The panel's front cover: on = only the levers and the label strip show.
+func panel_cover() -> bool:
+	return (devices[PANEL_ID] as PlacedDevice).cover
+
+
+func set_panel_cover(on: bool) -> bool:
+	var panel: PlacedDevice = devices[PANEL_ID]
+	if panel.cover == on:
+		return false
+	panel.cover = on
+	_touch()
+	return true
+
+
+## Text on the label strip under DIN device `id` ("" = none).
+func din_label(id: String) -> String:
+	for dn: Dictionary in (devices[PANEL_ID] as PlacedDevice).din:
+		if dn["id"] == id:
+			return str(dn.get("label", ""))
+	return ""
+
+
+## Trims the text and cuts it to DIN_LABEL_MAX characters. Returns false when nothing changed.
+func set_din_label(id: String, text: String) -> bool:
+	var t: String = text.strip_edges().left(DIN_LABEL_MAX)
+	for dn: Dictionary in (devices[PANEL_ID] as PlacedDevice).din:
+		if dn["id"] != id:
+			continue
+		if str(dn.get("label", "")) == t:
+			return false
+		if t.is_empty():
+			dn.erase("label")
+		else:
+			dn["label"] = t
 		_touch()
 		return true
 	return false
