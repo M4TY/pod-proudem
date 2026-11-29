@@ -452,6 +452,7 @@ func _build_menu(d: PlacedDevice) -> void:
 		_menu_label(tr("Přidat svorku:"))
 		_menu_button(tr("Přidat WAGO 3"), func() -> void: dc.add_wago("wago_3"))
 		_menu_button(tr("Přidat WAGO 5"), func() -> void: dc.add_wago("wago_5"))
+		_menu_help(tr("Najeď myší na WAGO a klikni na × = odebrat ho."))
 	_menu_help(tr("Pravé tlačítko = zrušit výběr konce."))
 
 
@@ -873,6 +874,8 @@ func _click(pos: Vector2) -> void:
 	match str(hit.get("kind", "")):
 		"remove":
 			dc.remove_din(hit["id"])
+		"remove_wago":
+			dc.remove_wago(hit["id"])
 		"lever":
 			ctl.toggle_din(hit["id"])
 		"end":
@@ -907,6 +910,10 @@ func _hit(pos: Vector2) -> Dictionary:
 	for id: String in _levers:
 		if (_levers[id] as Rect2).grow(10.0).has_point(pos):
 			return {"kind": "lever", "id": id}
+	if dc.mode == DetailController.DetailMode.WIRE:
+		for id: String in _points:
+			if _points[id]["p"]["kind"] == "wago" and _wago_x(id).distance_to(pos) <= 13.0:
+				return {"kind": "remove_wago", "id": id}
 	for e: Dictionary in _ends:
 		if (e["hit"] as Rect2).has_point(pos):
 			return {"kind": "end", "id": e["id"]}
@@ -926,6 +933,11 @@ func _hit(pos: Vector2) -> Dictionary:
 
 
 ## Rail position the held module would take if dropped at x: the number of other modules left of x.
+## Centre of the × that removes a WAGO: just outside its top-left corner (the live bolt sits top-right).
+func _wago_x(point_id: String) -> Vector2:
+	return (_points[point_id]["rect"] as Rect2).position + Vector2(-2.0, -2.0)
+
+
 func get_canvas_size() -> Vector2:
 	return _canvas.size
 
@@ -1240,6 +1252,17 @@ func _draw_points(hov: Dictionary) -> void:
 				count, HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL_SIZE, COL_LIVE if full else COL_MUTED_INK)
 		if live:
 			_bolt(r.position + Vector2(r.size.x, 0.0) + Vector2(-2.0, 2.0))
+		# × to remove a WAGO, only while the mouse is on it (wiring mode)
+		var hk: String = str(hov.get("kind", ""))
+		if p["kind"] == "wago" and dc.mode == DetailController.DetailMode.WIRE \
+				and (hk == "point" or hk == "remove_wago") and hov["id"] == id:
+			var xc: Vector2 = _wago_x(id)
+			var hot: bool = hk == "remove_wago"
+			c.draw_circle(xc, 11.0, COL_OFF if hot else Color(0.82, 0.82, 0.84))
+			var k: float = 4.5
+			var xcol: Color = Color.WHITE if hot else COL_MUTED_INK
+			c.draw_line(xc + Vector2(-k, -k), xc + Vector2(k, k), xcol, 2.0, true)
+			c.draw_line(xc + Vector2(-k, k), xc + Vector2(k, -k), xcol, 2.0, true)
 
 
 func _draw_bar(font: Font, p: Dictionary, r: Rect2, live: bool) -> void:
@@ -1357,6 +1380,8 @@ func _draw_tooltip(hov: Dictionary) -> void:
 			text = tr("Klik = zapnout / vypnout")
 		"remove":
 			text = tr("Odebrat přístroj")
+		"remove_wago":
+			text = tr("Odebrat WAGO (vodiče v něm se uvolní)")
 		"module":
 			text = tr("Táhni = přesunout na liště")
 		"test":

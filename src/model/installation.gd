@@ -248,6 +248,24 @@ func add_wago(device_id: String, wago_type: String) -> String:
 	return wid
 
 
+## Takes WAGO `wago_id` out of `device_id`; the wire ends in it come loose. False when not found.
+func remove_wago(device_id: String, wago_id: String) -> bool:
+	var d: PlacedDevice = devices.get(device_id)
+	if d == null:
+		return false
+	for i: int in d.wagos.size():
+		if d.wagos[i]["id"] != wago_id:
+			continue
+		d.wagos.remove_at(i)
+		var point: String = device_id + "/" + wago_id
+		for end: String in connections.keys():
+			if str(connections[end]) == point:
+				connections.erase(end)
+		_touch()
+		return true
+	return false
+
+
 func add_din(type_id: String) -> String:
 	var spec: Dictionary = Catalog.din(type_id)
 	if spec.is_empty():

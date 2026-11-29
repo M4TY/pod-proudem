@@ -367,6 +367,15 @@ func add_wago(type: String) -> void:
 	_report(ctl.inst.add_wago(device_id, type) != "", tr("Sem WAGO přidat nejde."))
 
 
+## The × on a WAGO: removes it; the wires that were in it come loose.
+func remove_wago(point_id: String) -> void:
+	var loose: int = _used(point_id)
+	if ctl.inst.remove_wago(device_id, point_id.trim_prefix(device_id + "/")):
+		selected_end = ""
+		ctl.message = tr("WAGO odebráno.") if loose == 0 else tr("WAGO odebráno, uvolněné vodiče: %d.") % loose
+		ctl.sound("remove")
+
+
 func add_din(type: String) -> void:
 	if _panel_only():
 		_report(ctl.inst.add_din(type) != "", tr("Takový přístroj neexistuje."))
