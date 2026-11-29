@@ -66,3 +66,13 @@ func test_unknown_id_ignored_and_bad_value_is_zero() -> void:
 	pr.record("nope", 3)
 	assert_eq(pr.stars("nope"), 0)
 	DirAccess.remove_absolute(p)
+
+
+func test_record_save_failure_keeps_stars() -> void:
+	var pr: JobProgress = JobProgress.new("user://no_such_dir_for_test/progress.cfg")
+	assert_true(not pr.record("hall_light", 2), "save failed")
+	assert_eq(pr.stars("hall_light"), 2, "kept in memory")
+	var ok_path: String = _path("save_ok")
+	assert_true(JobProgress.new(ok_path).record("hall_light", 1), "save ok")
+	assert_true(JobProgress.new(ok_path).record("hall_light", 0), "nothing to save is no failure")
+	DirAccess.remove_absolute(ok_path)

@@ -13,6 +13,7 @@ const JobList := preload("res://scenes/editor/job_list.gd")
 const JobPanel := preload("res://scenes/editor/job_panel.gd")
 const JobResult := preload("res://scenes/editor/job_result.gd")
 const SHOT_PROGRESS_PATH: String = "user://shot_progress.cfg"
+const SHOT_FREE_BUILD_PATH: String = "user://shot_free_build.elektro"
 const UI_FONT_SIZE: int = 22
 const GAP: int = 8
 const DEMO_TICKS: int = 5
@@ -46,6 +47,7 @@ var progress: JobProgress
 var job_list: JobList
 var job_panel: JobPanel
 var job_result: JobResult
+var _checking: bool = false  # a job check is waiting for its frame
 const PICKER_BUTTON_H: int = 72
 const PICKER_FONT_SIZE: int = 26
 const MAP_CHOICES: Array = [
@@ -65,7 +67,9 @@ func _ready() -> void:
 	var restored: bool = false
 	if _shot_mode:  # screenshots never touch the real progress
 		DirAccess.remove_absolute(SHOT_PROGRESS_PATH)
+		DirAccess.remove_absolute(SHOT_FREE_BUILD_PATH)
 		progress = JobProgress.new(SHOT_PROGRESS_PATH)
+		ctl.free_build_path = SHOT_FREE_BUILD_PATH
 	else:
 		progress = JobProgress.new()
 	if not _shot_mode:
@@ -120,6 +124,8 @@ func _ready() -> void:
 			_choose_map(FloorPlan.PLAN_FLAT)
 		elif shot_name == "job_list":
 			progress.record("hall_light", 3)
+			ctl.inst.insert_typical_panel()  # a free build, kept when the job starts
+			_start_job("hall_light")
 			_show_job_list()
 		elif shot_name == "job_panel":
 			_start_job("kitchen_sockets")
@@ -127,7 +133,11 @@ func _ready() -> void:
 			_start_job("flat")
 		elif shot_name == "job_result":
 			_start_job("fix_tripping")
-			_check_job(true)
+			await _check_job(true)
+		elif shot_name == "job_checking":
+			_start_job("kitchen_sockets")
+			job_panel.refresh()
+			job_panel.set_busy(true)
 		_take_screenshot_and_quit(shot_name)
 
 
@@ -226,6 +236,7 @@ func _build_ui() -> void:
 	job_list.visible = false
 	job_list.job_chosen.connect(_start_job)
 	job_list.back_requested.connect(func() -> void: job_list.visible = false)
+	job_list.free_build_requested.connect(_restore_free_build)
 	add_child(job_list)
 	_build_picker()  # after the menu: "Nová stavba" opens the picker on top of it
 	job_result = JobResult.new()
@@ -262,7 +273,9 @@ func _quit() -> void:
 func _show_menu(can_continue: bool) -> void:
 	var note: String = tr("Stavba se ukládá sama.")
 	var count: int = ctl.inst.devices.size() - 1  # without the panel
-	if can_continue and count > 0:
+	if can_continue and not ctl.job_id.is_empty():
+		note = tr("Rozdělaná zakázka: %s.") % str(JobCatalog.job(ctl.job_id).get("title", ctl.job_id))
+	elif can_continue and count > 0:
 		var word: String = tr("prvek") if count == 1 else (tr("prvky") if count <= 4 else tr("prvků"))
 		note = tr("Rozdělaná stavba: %d %s. Ukládá se sama.") % [count, word]
 	menu.open(can_continue, note)
@@ -270,7 +283,18 @@ func _show_menu(can_continue: bool) -> void:
 
 func _show_job_list() -> void:
 	job_result.visible = false
-	job_list.open(progress)
+	job_list.open(progress, ctl.has_free_build())
+
+
+## „↩ Moje volná stavba“ in the job list: back to the free build, list and menu closed.
+func _restore_free_build() -> void:
+	if not ctl.restore_free_build():
+		return
+	job_list.visible = false
+	job_result.visible = false
+	menu.visible = false
+	plan.fit()
+	_refresh()
 
 
 func _start_job(id: String) -> void:
@@ -282,9 +306,18 @@ func _start_job(id: String) -> void:
 	_refresh()
 
 
-## Zkontrolovat (submit = false) or Předat zakázku (submit = true).
+## Zkontrolovat (submit = false) or Předat zakázku (submit = true). Coroutine: „Kontroluji…“ is
+## drawn first, the evaluation runs a frame later.
 func _check_job(submit: bool) -> void:
+	if _checking:
+		return
+	_checking = true
+	job_panel.set_busy(true)
+	await get_tree().process_frame
+	await get_tree().process_frame
 	var res: Dictionary = ctl.submit_job(progress) if submit else ctl.check_job()
+	job_panel.set_busy(false)
+	_checking = false
 	if res.is_empty():
 		return
 	job_result.show_result(res, submit, true)
@@ -769,5 +802,6 @@ func _take_screenshot_and_quit(shot_name: String) -> void:
 	var path: String = "user://%s.png" % shot_name
 	get_viewport().get_texture().get_image().save_png(path)
 	DirAccess.remove_absolute(SHOT_PROGRESS_PATH)
+	DirAccess.remove_absolute(SHOT_FREE_BUILD_PATH)
 	print("SCREENSHOT ", ProjectSettings.globalize_path(path))
 	get_tree().quit()

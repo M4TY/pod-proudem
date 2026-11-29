@@ -18,6 +18,9 @@ var _price: Label
 var _price_key: String = ""
 var _scroll: ScrollContainer
 var _inner: VBoxContainer
+var _check_button: Button
+var _submit_button: Button
+var _busy_label: Label
 
 
 func setup(ctl_: EditorController) -> void:
@@ -64,8 +67,13 @@ func _rebuild() -> void:
 	box.add_child(JobUi.label("🧰 " + str(job["title"]), 28, ACCENT, 300))
 	_price = JobUi.label("", 22, COL_OK, 300)
 	box.add_child(_price)
-	box.add_child(_button(tr("Zkontrolovat"), func() -> void: check_requested.emit()))
-	box.add_child(_button(tr("Předat zakázku"), func() -> void: submit_requested.emit()))
+	_check_button = _button(tr("Zkontrolovat"), func() -> void: check_requested.emit())
+	box.add_child(_check_button)
+	_submit_button = _button(tr("Předat zakázku"), func() -> void: submit_requested.emit())
+	box.add_child(_submit_button)
+	_busy_label = JobUi.label("⏳ " + tr("Kontroluji…"), 24, ACCENT, 300)
+	_busy_label.visible = false
+	box.add_child(_busy_label)
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(_scroll)
@@ -78,6 +86,15 @@ func _rebuild() -> void:
 	_inner.add_child(JobUi.label(tr("Co má být hotovo:"), 20, COL_MUTED, 300))
 	for req: Dictionary in job["requirements"]:
 		_inner.add_child(JobUi.label("•  " + JobCatalog.requirement_text(req), 20, Color.WHITE, 300))
+
+
+## While a check runs: both buttons disabled and „Kontroluji…“ shown.
+func set_busy(busy: bool) -> void:
+	if _check_button == null:
+		return
+	_check_button.disabled = busy
+	_submit_button.disabled = busy
+	_busy_label.visible = busy
 
 
 func _button(text: String, on_press: Callable) -> Button:

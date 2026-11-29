@@ -2,16 +2,18 @@ extends TestCase
 
 const SAVE: String = "user://test_job_session.elektro"
 const PROG: String = "user://test_job_session_progress.cfg"
+const FREE: String = "user://test_job_session_free.elektro"
 
 
 func _ctl() -> EditorController:
 	var c: EditorController = EditorController.new(Installation.new_default())
 	c.backup_path = "user://test_job_session_backup.elektro"
+	c.free_build_path = FREE
 	return c
 
 
 func _cleanup() -> void:
-	for p: String in [SAVE, PROG, "user://test_job_session_backup.elektro"]:
+	for p: String in [SAVE, PROG, FREE, "user://test_job_session_backup.elektro"]:
 		DirAccess.remove_absolute(p)
 
 
@@ -151,4 +153,61 @@ func test_submit_records_only_when_passed() -> void:
 	assert_true(not bool(res["passed"]), "start state does not pass")
 	assert_eq(pr.stars("hall_light"), 0)
 	assert_true(not c.check_job().is_empty())
+	_cleanup()
+
+
+func test_free_build_survives_jobs() -> void:
+	_cleanup()
+	var c: EditorController = _ctl()
+	assert_true(not c.has_free_build(), "nothing saved yet")
+	var b: AcceptanceBuilder = AcceptanceBuilder.new(c)
+	b.insert_typical_panel()
+	b.place("socket", Vector2(3.2, 0.0))
+	var mine: Dictionary = InstallationIO.to_dict(c.inst)
+	mine.erase("counters")  # id counters only ever grow across model swaps
+	c.start_job("hall_light")
+	assert_true(c.has_free_build(), "leaving a free build for a job keeps it")
+	c.start_job("kitchen_sockets")  # Další zakázka: must not overwrite the free build
+	c.start_job("fix_pe")
+	assert_true(c.restore_free_build(), "restored")
+	assert_eq(c.job_id, "")
+	var back: Dictionary = InstallationIO.to_dict(c.inst)
+	back.erase("counters")
+	assert_eq(back, mine, "the free build is back")
+	_cleanup()
+
+
+func test_empty_free_build_is_not_kept() -> void:
+	_cleanup()
+	var c: EditorController = _ctl()
+	c.start_job("hall_light")
+	assert_true(not c.has_free_build(), "an empty build is not worth a slot")
+	assert_true(not c.restore_free_build(), "nothing to restore")
+	assert_eq(c.job_id, "hall_light")
+	_cleanup()
+
+
+func test_plan_mode_refused_during_job() -> void:
+	_cleanup()
+	var c: EditorController = _ctl()
+	c.set_plan_mode(true)
+	c.start_job("hall_light")
+	assert_true(not c.plan_mode, "starting a job leaves plan painting")
+	c.set_plan_mode(true)
+	assert_true(not c.plan_mode, "no plan painting in a job")
+	assert_eq(c.message, "V zakázce se půdorys nemění.")
+	c.new_installation()
+	c.set_plan_mode(true)
+	assert_true(c.plan_mode, "free build may paint")
+	_cleanup()
+
+
+func test_submit_reports_progress_save_failure() -> void:
+	_cleanup()
+	var c: EditorController = _kitchen_job()
+	var pr: JobProgress = JobProgress.new("user://no_such_dir_for_test/progress.cfg")
+	var res: Dictionary = c.submit_job(pr)
+	assert_true(bool(res["passed"]), "reference kitchen passes")
+	assert_true(pr.stars("kitchen_sockets") > 0, "stars kept in memory")
+	assert_eq(c.message, "Postup se nepodařilo uložit.")
 	_cleanup()

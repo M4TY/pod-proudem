@@ -66,3 +66,5 @@ func refresh(muted: bool = false) -> void:
 	_undo_button.disabled = not ctl.can_undo()
 	_redo_button.disabled = not ctl.can_redo()
 	_plan_button.set_pressed_no_signal(ctl.plan_mode)
+	_plan_button.disabled = not ctl.job_id.is_empty()
+	_plan_button.tooltip_text = tr("V zakázce se půdorys nemění.") if _plan_button.disabled else ""

@@ -22,15 +22,16 @@ func stars(id: String) -> int:
 	return int(_stars.get(id, 0))
 
 
-## Keeps the best stars of the job and saves.
-func record(id: String, stars_: int) -> void:
+## Keeps the best stars of the job and saves. False only when saving failed (the stars stay
+## recorded in memory for this session).
+func record(id: String, stars_: int) -> bool:
 	if not JobCatalog.ids().has(id) or stars_ <= stars(id):
-		return
+		return true
 	_stars[id] = clampi(stars_, 0, 3)
 	var cfg: ConfigFile = ConfigFile.new()
 	for jid: String in _stars:
 		cfg.set_value(SECTION, jid, _stars[jid])
-	cfg.save(path)
+	return cfg.save(path) == OK
 
 
 ## The first job is always open; every next one needs a star on the previous one.

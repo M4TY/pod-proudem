@@ -7,6 +7,7 @@ const Tool: Dictionary = EditorTool.Tool
 const UNDO_LIMIT: int = 100
 const AUTOSAVE_PATH: String = "user://autosave.elektro"
 const AUTOSAVE_BACKUP_PATH: String = "user://autosave.prev.elektro"
+const FREE_BUILD_PATH: String = "user://free_build.elektro"  # written only when a free build is left for a job
 const SOUND_QUEUE_MAX: int = 8  # nothing drains the queue in tests; keep it small
 const AUTOSAVE_DELAY: float = 2.0  # real seconds since the last change before autosaving
 enum CableState { DEAD, LIVE, WARM, OVER }
@@ -51,6 +52,7 @@ var _autosave_kwh: float = 0.0  # meter_kwh at the last autosave (or restore)
 var _autosave_idle: float = 0.0
 var _autosave_seen_state: int = 0  # state_signature() the idle timer last saw (meter-free)
 var backup_path: String = AUTOSAVE_BACKUP_PATH  # where New/Open back up a non-empty build
+var free_build_path: String = FREE_BUILD_PATH  # the free build kept while jobs are played
 
 
 func _init(inst_: Installation) -> void:
@@ -85,8 +87,11 @@ func cancel() -> void:
 	plan_edit.cancel()
 
 
-## Switches between building and floor-plan painting; the build tools are reset.
+## Switches between building and floor-plan painting; the build tools are reset. A job keeps its plan.
 func set_plan_mode(on: bool) -> void:
+	if on and not job_id.is_empty():
+		message = tr("V zakázce se půdorys nemění.")
+		return
 	set_tool(EditorTool.Tool.HAND)
 	plan_mode = on
 	plan_edit.set_tool(PlanEditController.PlanTool.ROOM)
@@ -450,6 +455,8 @@ func load_from(path: String) -> bool:
 	_replace_model(res["inst"], res["switching"])
 	meter_kwh = float(res["meter_kwh"])
 	job_id = String(res.get("job", ""))
+	if plan_mode and not job_id.is_empty():
+		set_plan_mode(false)
 	message = tr("Načteno.")
 	return true
 
@@ -550,9 +557,14 @@ func start_job(id: String) -> void:
 		return
 	checkpoint()
 	var backed_up: bool = _backup_current()
+	if job_id.is_empty() and not _is_blank():
+		_sync()
+		SaveFile.write(free_build_path, inst, sim.circuit, meter_kwh, "")
 	_replace_model(start, {})
 	meter_kwh = 0.0
 	job_id = id
+	if plan_mode:
+		set_plan_mode(false)
 	_undo_stack.clear()
 	_redo_stack.clear()
 	_snapshot = _snap()
@@ -560,6 +572,20 @@ func start_job(id: String) -> void:
 	message = String(JobCatalog.job(id)["title"])
 	if backed_up:
 		message += " " + tr("Předchozí stavba je zálohovaná.")
+
+
+## A free build was kept when a job was started from it.
+func has_free_build() -> bool:
+	return FileAccess.file_exists(free_build_path)
+
+
+## Goes back to the free build kept by start_job; the job is left. False when there is none.
+func restore_free_build() -> bool:
+	if not has_free_build() or not load_from(free_build_path):
+		return false
+	job_id = ""
+	message = tr("Pokračuješ ve své volné stavbě.")
+	return true
 
 
 ## Checklist of the active job without scoring; {} when there is no job.
@@ -575,8 +601,8 @@ func submit_job(progress: JobProgress) -> Dictionary:
 	var res: Dictionary = check_job()
 	if res.is_empty():
 		return {}
-	if bool(res["passed"]):
-		progress.record(job_id, int(res["stars"]))
+	if bool(res["passed"]) and not progress.record(job_id, int(res["stars"])):
+		message = tr("Postup se nepodařilo uložit.")
 	return res
 
 
@@ -589,12 +615,17 @@ func _plan_painted() -> bool:
 	return true
 
 
+## True when the model is only the empty panel on a catalogue plan.
+func _is_blank() -> bool:
+	var panel: PlacedDevice = inst.devices[Installation.PANEL_ID]
+	return inst.devices.size() <= 1 and panel.din.is_empty() and inst.wires.is_empty() \
+			and not _plan_painted()
+
+
 ## Writes the current model to backup_path when it holds more than the empty panel.
 ## Returns true when a backup was written.
 func _backup_current() -> bool:
-	var panel: PlacedDevice = inst.devices[Installation.PANEL_ID]
-	if inst.devices.size() <= 1 and panel.din.is_empty() and inst.wires.is_empty() \
-			and not _plan_painted():
+	if _is_blank():
 		return false
 	_sync()
 	return SaveFile.write(backup_path, inst, sim.circuit, meter_kwh, job_id).is_empty()

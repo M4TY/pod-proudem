@@ -3,6 +3,7 @@ extends Control
 
 signal job_chosen(id: String)
 signal back_requested
+signal free_build_requested
 
 const JobUi := preload("res://scenes/editor/job_ui.gd")
 const BG_COLOR: Color = Color(0.08, 0.09, 0.11)
@@ -14,6 +15,7 @@ const BUTTON_H: int = 64
 
 var _grid: GridContainer
 var _earned: Label
+var _free: Button
 
 
 func _init() -> void:
@@ -50,16 +52,29 @@ func _init() -> void:
 	_grid.add_theme_constant_override("v_separation", 24)
 	centre.add_child(_grid)
 
+	var bottom: HBoxContainer = HBoxContainer.new()
+	bottom.add_theme_constant_override("separation", 24)
+	box.add_child(bottom)
 	var back: Button = Button.new()
 	back.text = "←  " + tr("Zpět")
 	back.custom_minimum_size = Vector2(280, BUTTON_H)
 	back.add_theme_font_size_override("font_size", 30)
 	back.focus_mode = Control.FOCUS_NONE
 	back.pressed.connect(func() -> void: back_requested.emit())
-	box.add_child(back)
+	bottom.add_child(back)
+	_free = Button.new()
+	_free.text = tr("↩  Moje volná stavba")
+	_free.tooltip_text = tr("Vrátí stavbu, kterou jsi měl rozdělanou před první zakázkou.")
+	_free.custom_minimum_size = Vector2(420, BUTTON_H)
+	_free.add_theme_font_size_override("font_size", 30)
+	_free.focus_mode = Control.FOCUS_NONE
+	_free.pressed.connect(func() -> void: free_build_requested.emit())
+	bottom.add_child(_free)
 
 
-func open(progress: JobProgress) -> void:
+## has_free_build: offer going back to the free build kept when the first job was started.
+func open(progress: JobProgress, has_free_build: bool = false) -> void:
+	_free.visible = has_free_build
 	_earned.text = tr("Vyděláno celkem: %s Kč") % JobUi.money(progress.total_earned())
 	for ch: Node in _grid.get_children():
 		ch.queue_free()
