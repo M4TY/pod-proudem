@@ -4,6 +4,7 @@ extends RefCounted
 ## UI scenes only draw and forward input to this controller.
 
 const Tool: Dictionary = EditorTool.Tool
+const UNDO_LIMIT: int = 100
 enum CableState { DEAD, LIVE, WARM, OVER }
 
 var inst: Installation
@@ -27,12 +28,18 @@ var model_epoch: int = 0  # bumped whenever the whole model is replaced (load, n
 var _built_revision: int = -1
 var _wall_cache: Dictionary = {}  # device type -> bool (wall-mounted)
 var _fresh_appliances: Array[String] = []  # sockets whose newly chosen appliance starts on after the rebuild
+var _undo_stack: Array[Dictionary] = []  # snapshots (InstallationIO.to_dict) before each edit step
+var _redo_stack: Array[Dictionary] = []
+var _snapshot: Dictionary = {}  # snapshot of the model at _snapshot_revision
+var _snapshot_revision: int = -1
 
 
 func _init(inst_: Installation) -> void:
 	inst = inst_
 	sim = Simulator.new(CircuitBuilder.build(inst))
 	_built_revision = inst.revision
+	_snapshot = InstallationIO.to_dict(inst)
+	_snapshot_revision = inst.revision
 
 
 func set_tool(t: int, type_id: String = "") -> void:
@@ -301,6 +308,7 @@ func _sync() -> void:
 
 
 func save_to(path: String) -> bool:
+	checkpoint()
 	_sync()
 	var err: String = SaveFile.write(path, inst, sim.circuit)
 	message = err if not err.is_empty() else tr("Uloženo.")
@@ -308,6 +316,7 @@ func save_to(path: String) -> bool:
 
 
 func load_from(path: String) -> bool:
+	checkpoint()
 	var res: Dictionary = SaveFile.read(path)
 	if not bool(res["ok"]):
 		message = String(res["error"])
@@ -318,6 +327,7 @@ func load_from(path: String) -> bool:
 
 
 func new_installation() -> void:
+	checkpoint()
 	_replace_model(Installation.new_default(), {})
 	message = tr("Nová stavba.")
 
@@ -332,13 +342,81 @@ func _replace_model(loaded: Installation, switching: Dictionary) -> void:
 	sim.mark_dirty()
 	events.clear()
 	last_shock = null
-	selected = ""
-	detail_device = ""
-	cancel()
+	_after_model_replaced(true)
+
+
+## Shared cleanup after the model was swapped: UI references that no longer point at an existing
+## device or cable are cleared (all of them when `clear_all`), and model_epoch is bumped.
+func _after_model_replaced(clear_all: bool) -> void:
+	if clear_all or not (inst.devices.has(selected) or inst.cables.has(selected)):
+		selected = ""
+	if clear_all or not inst.devices.has(detail_device):
+		detail_device = ""
+	if clear_all or not inst.devices.has(cable_from):
+		cancel()
+	elif not inst.cables.has(clamp_target):
+		clamp_target = ""
+		reading = {}
 	model_epoch += 1
 
 
+# ---- undo / redo ----
+
+## Closes the current edit step: when the model changed since the last snapshot, the previous
+## snapshot goes on the undo stack (and redo is dropped). Edits between two checkpoints are one step.
+func checkpoint() -> void:
+	if inst.revision == _snapshot_revision:
+		return
+	_undo_stack.append(_snapshot)
+	if _undo_stack.size() > UNDO_LIMIT:
+		_undo_stack.remove_at(0)
+	_redo_stack.clear()
+	_snapshot = InstallationIO.to_dict(inst)
+	_snapshot_revision = inst.revision
+
+
+func can_undo() -> bool:
+	return not _undo_stack.is_empty() or inst.revision != _snapshot_revision
+
+
+func can_redo() -> bool:
+	return not _redo_stack.is_empty() and inst.revision == _snapshot_revision  # a pending edit drops redo
+
+
+func undo() -> bool:
+	checkpoint()
+	if _undo_stack.is_empty():
+		return false
+	_redo_stack.append(_snapshot)
+	_restore(_undo_stack.pop_back())
+	message = tr("Vráceno.")
+	return true
+
+
+func redo() -> bool:
+	checkpoint()
+	if _redo_stack.is_empty():
+		return false
+	_undo_stack.append(_snapshot)
+	_restore(_redo_stack.pop_back())
+	message = tr("Znovu provedeno.")
+	return true
+
+
+## Restores a snapshot into the live model. The simulator is kept: _sync() swaps in the rebuilt
+## circuit and carries switch state and heat over. Undo is rewinding time, so it never shocks.
+func _restore(snapshot: Dictionary) -> void:
+	var res: Dictionary = InstallationIO.from_dict(snapshot)
+	inst.assign_from(res["inst"])
+	_snapshot = snapshot
+	_snapshot_revision = inst.revision
+	_sync()
+	last_shock = null
+	_after_model_replaced(false)
+
+
 func tick(real_dt: float) -> void:
+	checkpoint()
 	_sync()
 	record_events(sim.step(0.0 if paused else real_dt * speed))
 
