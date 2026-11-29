@@ -22,6 +22,7 @@ var clamp_target: String = ""  # cable last clamped with the Kleště tool
 var reading: Dictionary = {}  # Instruments.clamp_cable result of clamp_target, {} = none
 var speed: float = 1.0
 var paused: bool = false
+var model_epoch: int = 0  # bumped whenever the whole model is replaced (load, new, undo/redo)
 
 var _built_revision: int = -1
 var _wall_cache: Dictionary = {}  # device type -> bool (wall-mounted)
@@ -297,6 +298,43 @@ func _sync() -> void:
 			if load_el != null:
 				load_el.on = true
 		_fresh_appliances.clear()
+
+
+func save_to(path: String) -> bool:
+	_sync()
+	var err: String = SaveFile.write(path, inst, sim.circuit)
+	message = err if not err.is_empty() else tr("Uloženo.")
+	return err.is_empty()
+
+
+func load_from(path: String) -> bool:
+	var res: Dictionary = SaveFile.read(path)
+	if not bool(res["ok"]):
+		message = String(res["error"])
+		return false
+	_replace_model(res["inst"], res["switching"])
+	message = tr("Načteno.")
+	return true
+
+
+func new_installation() -> void:
+	_replace_model(Installation.new_default(), {})
+	message = tr("Nová stavba.")
+
+
+## Replaces the model in place and starts a fresh simulation (no heat or damage carried over).
+func _replace_model(loaded: Installation, switching: Dictionary) -> void:
+	inst.assign_from(loaded)
+	sim = Simulator.new(CircuitBuilder.build(inst))
+	_built_revision = inst.revision
+	_fresh_appliances.clear()
+	SaveFile.apply_switching(sim.circuit, switching)
+	sim.mark_dirty()
+	events.clear()
+	selected = ""
+	detail_device = ""
+	cancel()
+	model_epoch += 1
 
 
 func tick(real_dt: float) -> void:

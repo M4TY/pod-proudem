@@ -1,0 +1,127 @@
+extends TestCase
+## Save files: round trip of switching state, error handling, new installation.
+
+const B16: String = "b16_1"
+
+
+func _path(name: String) -> String:
+	return "user://test_save_%s.elektro" % name
+
+
+func _rm(p: String) -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+
+
+func _write_text(p: String, text: String) -> void:
+	var f: FileAccess = FileAccess.open(p, FileAccess.WRITE)
+	f.store_string(text)
+	f.close()
+
+
+func _built() -> Array:
+	var ctl: EditorController = EditorController.new(Installation.new_default())
+	var ids: Dictionary = AcceptanceBuilder.new(ctl).build_all()
+	ctl.tick(0.1)
+	return [ctl, ids]
+
+
+func _lights(ctl: EditorController) -> Dictionary:
+	var out: Dictionary = {}
+	for id: String in ctl.inst.devices:
+		if (ctl.inst.devices[id] as PlacedDevice).type_id == "light":
+			out[id] = bool(ctl.device_state(id).get("lit", false))
+	return out
+
+
+func _dins(ctl: EditorController) -> Dictionary:
+	var out: Dictionary = {}
+	for dn: Dictionary in (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+		out[dn["id"]] = ctl.device_state(dn["id"]).get("closed")
+	return out
+
+
+func test_save_and_load_restores_lights_and_breakers() -> void:
+	var setup: Array = _built()
+	var ctl: EditorController = setup[0]
+	var ids: Dictionary = setup[1]
+	ctl.toggle_switch(ids["s1"])
+	ctl.toggle_din(B16)
+	ctl.tick(0.1)
+	var lights: Dictionary = _lights(ctl)
+	var dins: Dictionary = _dins(ctl)
+	assert_true(lights.size() > 0, "has lights")
+	var p: String = _path("roundtrip")
+	assert_true(ctl.save_to(p), "saved")
+	var other: EditorController = EditorController.new(Installation.new_default())
+	assert_true(other.load_from(p), "loaded")
+	other.tick(0.0)
+	assert_eq(_lights(other), lights, "lights equal")
+	assert_eq(_dins(other), dins, "din equal")
+	_rm(p)
+
+
+func test_load_resets_heat() -> void:
+	var setup: Array = _built()
+	var ctl: EditorController = setup[0]
+	var b: Breaker = ctl.sim.circuit.get_element(B16) as Breaker
+	b.heat = 5.0
+	var p: String = _path("heat")
+	assert_true(ctl.save_to(p), "saved")
+	assert_true(ctl.load_from(p), "loaded")
+	assert_eq((ctl.sim.circuit.get_element(B16) as Breaker).heat, 0.0, "heat reset")
+	_rm(p)
+
+
+func test_load_broken_file_keeps_model() -> void:
+	var setup: Array = _built()
+	var ctl: EditorController = setup[0]
+	var rev: int = ctl.inst.revision
+	var n: int = ctl.inst.devices.size()
+	var p: String = _path("broken")
+	_write_text(p, "{nesmysl")
+	assert_true(not ctl.load_from(p), "fails")
+	assert_true(not ctl.message.is_empty(), "message")
+	assert_eq(ctl.inst.revision, rev, "revision")
+	assert_eq(ctl.inst.devices.size(), n, "devices")
+	_rm(p)
+
+
+func test_load_foreign_format() -> void:
+	var ctl: EditorController = EditorController.new(Installation.new_default())
+	var p: String = _path("foreign")
+	_write_text(p, '{"format": "jiny"}')
+	assert_true(not ctl.load_from(p), "fails")
+	_rm(p)
+
+
+func test_load_missing_file() -> void:
+	var ctl: EditorController = EditorController.new(Installation.new_default())
+	assert_true(not ctl.load_from("user://test_save_neexistuje.elektro"), "fails")
+
+
+func test_new_installation_clears_and_bumps_epoch() -> void:
+	var setup: Array = _built()
+	var ctl: EditorController = setup[0]
+	ctl.open_detail(Installation.PANEL_ID)
+	var epoch: int = ctl.model_epoch
+	ctl.new_installation()
+	assert_eq(ctl.inst.devices.size(), 1, "only panel")
+	assert_true(ctl.inst.devices.has(Installation.PANEL_ID), "panel")
+	assert_eq(ctl.detail_device, "", "detail closed")
+	assert_true(ctl.model_epoch > epoch, "epoch")
+
+
+func test_apply_switching_ignores_unknown_ids() -> void:
+	var setup: Array = _built()
+	var ctl: EditorController = setup[0]
+	var ids: Dictionary = setup[1]
+	var sw: SwitchElement = ctl.sim.circuit.get_element(ids["s1"]) as SwitchElement
+	var before: Array[bool] = sw.state.duplicate()
+	var state: Dictionary = {
+		"neexistuje": {"closed": false},
+		ids["s1"]: {"state": [true, false, true, true, true]},
+		B16: {"closed": false},
+	}
+	SaveFile.apply_switching(ctl.sim.circuit, state)
+	assert_eq(sw.state, before, "wrong-size state skipped")
+	assert_true(not (ctl.sim.circuit.get_element(B16) as Breaker).closed, "breaker applied")

@@ -1,0 +1,90 @@
+class_name SaveFile
+extends RefCounted
+## Save file of an installation: the model plus the position of switches, breakers and loads.
+
+const FORMAT: String = "elektro-game-save"
+const EXTENSION: String = "elektro"
+
+
+## Element id -> switching state. Heat and damage are deliberately not saved.
+static func switching_state(circuit: Circuit) -> Dictionary:
+	var out: Dictionary = {}
+	for e: Element in circuit.elements:
+		if e is SwitchElement:
+			out[e.id] = {"state": (e as SwitchElement).state.duplicate()}
+		elif e is Breaker:
+			out[e.id] = {"closed": (e as Breaker).closed}
+		elif e is Rcd:
+			out[e.id] = {"closed": (e as Rcd).closed}
+		elif e is Load:
+			out[e.id] = {"on": (e as Load).on}
+	return out
+
+
+## Applies a saved switching state; unknown ids and malformed entries are skipped silently.
+static func apply_switching(circuit: Circuit, state: Dictionary) -> void:
+	for id: Variant in state:
+		var entry: Variant = state[id]
+		var e: Element = circuit.get_element(str(id))
+		if e == null or not entry is Dictionary:
+			continue
+		var d: Dictionary = entry
+		if e is SwitchElement:
+			var sw: SwitchElement = e as SwitchElement
+			var arr: Variant = d.get("state")
+			if arr is Array and (arr as Array).size() == sw.state.size():
+				for i: int in sw.state.size():
+					if (arr as Array)[i] is bool:
+						sw.state[i] = (arr as Array)[i]
+				sw.version += 1
+		elif e is Breaker or e is Rcd:
+			if d.get("closed") is bool:
+				if e is Breaker:
+					(e as Breaker).closed = d["closed"]
+				else:
+					(e as Rcd).closed = d["closed"]
+				e.version += 1
+		elif e is Load:
+			if d.get("on") is bool:
+				(e as Load).on = d["on"]
+
+
+## Returns "" on success, otherwise a Czech error message.
+static func write(path: String, inst: Installation, circuit: Circuit) -> String:
+	var data: Dictionary = {
+		"format": FORMAT,
+		"installation": InstallationIO.to_dict(inst),
+		"switching": switching_state(circuit),
+	}
+	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return TranslationServer.translate("Soubor se nepodařilo uložit.")
+	f.store_string(JSON.stringify(data, "\t"))
+	f.close()
+	return ""
+
+
+## Returns {"ok", "inst", "switching", "error"}.
+static func read(path: String) -> Dictionary:
+	var fail: Dictionary = {"ok": false, "inst": null, "switching": {}, "error": ""}
+	if not FileAccess.file_exists(path):
+		fail["error"] = TranslationServer.translate("Soubor neexistuje.")
+		return fail
+	var f: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		fail["error"] = TranslationServer.translate("Soubor se nepodařilo otevřít.")
+		return fail
+	var text: String = f.get_as_text()
+	f.close()
+	var json: JSON = JSON.new()
+	var parsed: Variant = json.data if json.parse(text) == OK else null
+	if not parsed is Dictionary or (parsed as Dictionary).get("format") != FORMAT:
+		fail["error"] = TranslationServer.translate("Toto není soubor stavby ElektroGame.")
+		return fail
+	var data: Dictionary = parsed
+	var res: Dictionary = InstallationIO.from_dict(data.get("installation", {}))
+	if not bool(res["ok"]):
+		fail["error"] = String(res["error"])
+		return fail
+	var sw: Variant = data.get("switching", {})
+	return {"ok": true, "inst": res["inst"], "switching": sw if sw is Dictionary else {}, "error": ""}
