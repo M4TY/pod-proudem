@@ -87,6 +87,11 @@ func _ready() -> void:
 			_choose_map(FloorPlan.PLAN_EMPTY)
 		elif shot_name == "plan_paint":
 			_build_plan_paint()
+		elif shot_name == "detail_drag":
+			_build_detail_panel()
+			await get_tree().process_frame
+			await get_tree().process_frame
+			detail.demo_drag("b10_1", detail.get_canvas_size().x * 0.62)
 		elif shot_name == "main_menu":
 			_show_menu(true)
 		elif shot_name == "flat_2kk":

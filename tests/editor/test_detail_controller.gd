@@ -221,3 +221,50 @@ func test_insert_typical_refused_when_panel_has_din() -> void:
 	DetailController.new(empty, "panel").insert_typical()
 	assert_eq(empty.message, "")
 	assert_eq((empty.inst.devices["panel"] as PlacedDevice).din.size(), 4)
+
+
+func _din_ids(inst: Installation) -> Array[String]:
+	var out: Array[String] = []
+	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+		out.append(str(dn["id"]))
+	return out
+
+
+func test_move_din_reorders_and_keeps_wiring() -> void:
+	var inst: Installation = Installation.new_default()
+	inst.insert_typical_panel()
+	var before: Array[String] = _din_ids(inst)
+	assert_true(before.size() >= 3, "typical panel has several devices")
+	var conns: Dictionary = inst.connections.duplicate()
+	var rev: int = inst.revision
+	var first: String = before[0]
+	assert_true(inst.move_din(first, 2))
+	var after: Array[String] = _din_ids(inst)
+	assert_eq(after[2], first, "moved to index 2")
+	assert_eq(after.size(), before.size())
+	assert_eq(inst.connections, conns, "wires stay on the same device terminals")
+	assert_true(inst.revision > rev, "the move is a model change (undo, autosave)")
+
+
+func test_move_din_same_place_or_unknown_is_no_change() -> void:
+	var inst: Installation = Installation.new_default()
+	inst.insert_typical_panel()
+	var ids: Array[String] = _din_ids(inst)
+	var rev: int = inst.revision
+	assert_true(not inst.move_din(ids[1], 1), "same index")
+	assert_true(not inst.move_din("nope", 0), "unknown id")
+	assert_eq(inst.revision, rev)
+	assert_true(inst.move_din(ids[0], 99), "index past the end goes last")
+	assert_eq(_din_ids(inst)[-1], ids[0])
+
+
+func test_move_din_is_undoable() -> void:
+	var inst: Installation = Installation.new_default()
+	inst.insert_typical_panel()
+	var ctl: EditorController = _ctl_for(inst)
+	var ids: Array[String] = _din_ids(ctl.inst)
+	var dc: DetailController = DetailController.new(ctl, Installation.PANEL_ID)
+	dc.move_din(ids[0], ids.size() - 1)
+	assert_eq(_din_ids(ctl.inst)[-1], ids[0])
+	ctl.undo()
+	assert_eq(_din_ids(ctl.inst), ids, "undo restores the order")

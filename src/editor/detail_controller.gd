@@ -359,6 +359,12 @@ func remove_din(id: String) -> void:
 		ctl.message = ""
 
 
+## Drag on the rail: puts the device at `index` (0 = leftmost).
+func move_din(id: String, index: int) -> void:
+	if _panel_only() and ctl.inst.move_din(id, index):
+		ctl.message = ""
+
+
 func add_jumper(color: Color) -> void:
 	if _panel_only():
 		ctl.inst.add_jumper(color)

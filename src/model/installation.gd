@@ -268,6 +268,24 @@ func remove_din(id: String) -> void:
 			return
 
 
+## Moves a DIN device to `index` on the rail (clamped; past the end = last). Wiring stays on the
+## device's terminals, only the rail order changes. Returns false when nothing moved.
+func move_din(id: String, index: int) -> bool:
+	var panel: PlacedDevice = devices[PANEL_ID]
+	for i: int in panel.din.size():
+		if panel.din[i]["id"] != id:
+			continue
+		var target: int = clampi(index, 0, panel.din.size() - 1)
+		if target == i:
+			return false
+		var dn: Dictionary = panel.din[i]
+		panel.din.remove_at(i)
+		panel.din.insert(target, dn)
+		_touch()
+		return true
+	return false
+
+
 func add_jumper(color: Color) -> String:
 	var w: Wire = Wire.new()
 	w.id = _next_id("jumper", "j")

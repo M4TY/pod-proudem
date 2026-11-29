@@ -8,6 +8,7 @@ const TITLE_SIZE: int = 28
 const BUTTON_HEIGHT: int = 48
 const MENU_WIDTH: int = 300
 const MODULE_LABEL_SIZE: int = 17
+const DRAG_THRESHOLD: float = 6.0  # px the mouse must travel before a press on a module becomes a drag
 const MODULE_LABEL_MIN_SIZE: int = 12
 const MENU_ROW_LABEL_W: float = 150.0  # label column of the breaker rows, shared so B, C and RCBO buttons align
 const READING_REFRESH_S: float = 0.25  # the meter re-measures this often (circuit may change)
@@ -72,6 +73,9 @@ var hover_enabled: bool = true  # off for --shot so the real mouse position does
 var _device: String = ""
 var _epoch: int = 0  # ctl.model_epoch the controller state belongs to
 var _title: Label
+var _drag_din: String = ""  # DIN device held by the mouse (wiring mode), "" = none
+var _drag_start: Vector2 = Vector2.ZERO
+var _drag_moved: bool = false  # past DRAG_THRESHOLD: a real drag, not a click
 var _meter_impulses: int = -1  # impulse count seen last frame; growth flashes the LED
 var _meter_flash_ms: int = -100000  # Time.get_ticks_msec() of the last impulse
 var _hint: Label
@@ -417,7 +421,7 @@ func _build_menu(d: PlacedDevice) -> void:
 			jb.tooltip_text = tr("Propojka ") + String(j[0])
 		_menu.add_child(HSeparator.new())
 		_typical_button = _menu_button(tr("Vložit typickou sestavu"), func() -> void: dc.insert_typical())
-		_menu_help(tr("Páčka na přístroji = zapnout / vypnout. × = odebrat přístroj."))
+		_menu_help(tr("Páčka na přístroji = zapnout / vypnout. × = odebrat přístroj. Táhni přístroj = přesunout ho na liště."))
 	elif d.type_id == "junction_box":
 		_menu_label(tr("Přidat svorku:"))
 		_menu_button(tr("Přidat WAGO 3"), func() -> void: dc.add_wago("wago_3"))
@@ -725,14 +729,37 @@ func _on_canvas_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		_mouse = (event as InputEventMouseMotion).position
+		if not _drag_din.is_empty() and _mouse.distance_to(_drag_start) > DRAG_THRESHOLD:
+			_drag_moved = true
+		var over_module: bool = str(_hit(_mouse).get("kind", "")) == "module"
+		_canvas.mouse_default_cursor_shape = Control.CURSOR_MOVE if over_module or _drag_moved \
+			else Control.CURSOR_ARROW
 		_canvas.queue_redraw()
 		return
 	if not event is InputEventMouseButton:
 		return
 	var mb: InputEventMouseButton = event
+	if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and not _drag_din.is_empty():
+		if _drag_moved:
+			dc.move_din(_drag_din, _drag_index(mb.position.x))
+		_drag_din = ""
+		_drag_moved = false
+		_canvas.accept_event()
+		_canvas.queue_redraw()
+		return
 	if not mb.pressed:
 		return
+	if mb.button_index == MOUSE_BUTTON_LEFT and dc.mode == DetailController.DetailMode.WIRE:
+		var hit: Dictionary = _hit(mb.position)
+		if str(hit.get("kind", "")) == "module":
+			_drag_din = hit["id"]
+			_drag_start = mb.position
+			_drag_moved = false
+			_canvas.accept_event()
+			return
 	if mb.button_index == MOUSE_BUTTON_RIGHT:
+		_drag_din = ""  # right click also cancels a drag
+		_drag_moved = false
 		dc.selected_end = ""
 		dc.clear_probes()
 	elif mb.button_index == MOUSE_BUTTON_LEFT:
@@ -788,7 +815,60 @@ func _hit(pos: Vector2) -> Dictionary:
 	for cap: Dictionary in _caps:
 		if cap.has("pos") and (cap["pos"] as Vector2).distance_to(pos) <= CAP_R + 4.0:
 			return {"kind": "end", "id": cap["id"]}
+	# the module body (not its lever, × or terminals) is the drag handle, wiring mode only
+	if dc.mode == DetailController.DetailMode.WIRE:
+		for id: String in _modules:
+			if (_modules[id] as Rect2).has_point(pos):
+				return {"kind": "module", "id": id}
 	return {}
+
+
+## Rail position the held module would take if dropped at x: the number of other modules left of x.
+func get_canvas_size() -> Vector2:
+	return _canvas.size
+
+
+## Screenshot helper: shows module `id` held at canvas x as if mid-drag.
+func demo_drag(id: String, x: float) -> void:
+	_drag_din = id
+	_drag_moved = true
+	_mouse = Vector2(x, (_modules[id] as Rect2).get_center().y if _modules.has(id) else 0.0)
+	_canvas.queue_redraw()
+
+
+func _drag_index(x: float) -> int:
+	var n: int = 0
+	for id: String in _modules:
+		if id != _drag_din and (_modules[id] as Rect2).get_center().x < x:
+			n += 1
+	return n
+
+
+## While dragging: a blue ghost of the module under the mouse and a bar where it will land.
+func _draw_drag() -> void:
+	if _drag_din.is_empty() or not _drag_moved or not _modules.has(_drag_din):
+		return
+	var c: Control = _canvas
+	var r: Rect2 = _modules[_drag_din]
+	c.draw_rect(r, Color(1, 1, 1, 0.55))  # fade the original
+	var ghost: Rect2 = Rect2(Vector2(_mouse.x - r.size.x / 2.0, r.position.y), r.size)
+	c.draw_style_box(_box_style(Color(0.1, 0.45, 1.0, 0.25), COL_HOVER, 3, 6), ghost)
+	for dn: Dictionary in _layout["din"]:
+		if dn["id"] == _drag_din:
+			var font: Font = c.get_theme_default_font()
+			var label: String = str(dn["label"])
+			c.draw_string(font, Vector2(ghost.get_center().x - _text_w(font, label, MODULE_LABEL_SIZE) / 2.0,
+				ghost.get_center().y + 6.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, MODULE_LABEL_SIZE, COL_INK)
+	var others: Array[Rect2] = []
+	for id: String in _modules:
+		if id != _drag_din:
+			others.append(_modules[id])
+	others.sort_custom(func(a: Rect2, b: Rect2) -> bool: return a.position.x < b.position.x)
+	var idx: int = _drag_index(_mouse.x)
+	var bar_x: float = r.position.x
+	if not others.is_empty():
+		bar_x = others[0].position.x - 8.0 if idx == 0 else others[idx - 1].end.x + 8.0
+	c.draw_line(Vector2(bar_x, r.position.y - 10.0), Vector2(bar_x, r.end.y + 10.0), COL_HOVER, 5.0)
 
 
 # ---- drawing ----
@@ -807,6 +887,7 @@ func _draw_canvas() -> void:
 	var hov: Dictionary = _hit(_mouse) if hover_enabled else {}
 	if _is_panel():
 		_draw_modules(hov)
+		_draw_drag()
 	_draw_points(hov)
 	_draw_ends(hov)
 	_draw_caps(hov)
@@ -1147,6 +1228,10 @@ func _draw_tooltip(hov: Dictionary) -> void:
 			text = tr("Klik = zapnout / vypnout")
 		"remove":
 			text = tr("Odebrat přístroj")
+		"module":
+			text = tr("Táhni = přesunout na liště")
+	if not _drag_din.is_empty():
+		text = ""
 	if text.is_empty():
 		return
 	var c: Control = _canvas
