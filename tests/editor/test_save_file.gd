@@ -67,7 +67,9 @@ func test_load_resets_heat() -> void:
 	b.heat = 5.0
 	var p: String = _path("heat")
 	assert_true(ctl.save_to(p), "saved")
+	ctl.backup_path = _path("heat_backup")
 	assert_true(ctl.load_from(p), "loaded")
+	_rm(ctl.backup_path)
 	assert_eq((ctl.sim.circuit.get_element(B16) as Breaker).heat, 0.0, "heat reset")
 	_rm(p)
 
@@ -139,7 +141,9 @@ func test_new_installation_clears_and_bumps_epoch() -> void:
 	var ctl: EditorController = setup[0]
 	ctl.open_detail(Installation.PANEL_ID)
 	var epoch: int = ctl.model_epoch
+	ctl.backup_path = _path("new_backup")
 	ctl.new_installation()
+	_rm(ctl.backup_path)
 	assert_eq(ctl.inst.devices.size(), 1, "only panel")
 	assert_true(ctl.inst.devices.has(Installation.PANEL_ID), "panel")
 	assert_eq(ctl.detail_device, "", "detail closed")
@@ -176,4 +180,44 @@ func test_write_overwrites_without_leftover_tmp() -> void:
 	assert_eq(SaveFile.write(p, ctl.inst, ctl.sim.circuit), "")
 	assert_true(SaveFile.read(p)["ok"], "new content readable")
 	assert_true(not FileAccess.file_exists(p + ".tmp"), "tmp renamed away")
+	_rm(p)
+
+
+func test_new_installation_backs_up_previous_build() -> void:
+	var setup: Array = _built()
+	var ctl: EditorController = setup[0]
+	var n: int = ctl.inst.devices.size()
+	ctl.backup_path = _path("backup_new")
+	_rm(ctl.backup_path)
+	ctl.new_installation()
+	assert_eq(ctl.message, "Nová stavba. Předchozí je zálohovaná.")
+	var res: Dictionary = SaveFile.read(ctl.backup_path)
+	assert_true(bool(res["ok"]), "backup readable")
+	assert_eq((res["inst"] as Installation).devices.size(), n, "backup holds the old build")
+	_rm(ctl.backup_path)
+
+
+func test_new_installation_of_empty_build_writes_no_backup() -> void:
+	var ctl: EditorController = EditorController.new(Installation.new_default())
+	ctl.backup_path = _path("backup_empty")
+	_rm(ctl.backup_path)
+	ctl.new_installation()
+	assert_true(not FileAccess.file_exists(ctl.backup_path), "nothing to back up")
+	assert_eq(ctl.message, "Nová stavba.")
+
+
+func test_load_backs_up_previous_build() -> void:
+	var setup: Array = _built()
+	var ctl: EditorController = setup[0]
+	var n: int = ctl.inst.devices.size()
+	var p: String = _path("backup_load_src")
+	var other: EditorController = EditorController.new(Installation.new_default())
+	assert_true(other.save_to(p))
+	ctl.backup_path = _path("backup_load")
+	_rm(ctl.backup_path)
+	assert_true(ctl.load_from(p), "loaded")
+	var res: Dictionary = SaveFile.read(ctl.backup_path)
+	assert_true(bool(res["ok"]), "backup readable")
+	assert_eq((res["inst"] as Installation).devices.size(), n)
+	_rm(ctl.backup_path)
 	_rm(p)

@@ -63,6 +63,7 @@ func test_undo_new_installation_and_load() -> void:
 	AcceptanceBuilder.new(ctl).build_all()
 	var count: int = ctl.inst.devices.size()
 	assert_true(count > 1)
+	ctl.backup_path = "user://test_undo_backup.elektro"
 	ctl.new_installation()
 	assert_eq(ctl.inst.devices.size(), 1)
 	assert_true(ctl.undo())
@@ -74,6 +75,7 @@ func test_undo_new_installation_and_load() -> void:
 	assert_true(other.save_to(path))
 	assert_true(ctl.load_from(path))
 	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ctl.backup_path))
 	assert_true(ctl.inst.devices.size() != count)
 	assert_true(ctl.undo())
 	assert_eq(ctl.inst.devices.size(), count)
@@ -112,3 +114,12 @@ func test_undo_on_empty_history() -> void:
 	assert_true(not ctl.redo())
 	assert_eq(ctl.inst.devices.size(), count)
 	assert_eq(ctl.inst.revision, rev)
+
+
+func test_restore_rejects_broken_snapshot() -> void:
+	var ctl: EditorController = _ctl()
+	_place(ctl, "socket", Vector2(1.0, 0.0))
+	ctl.checkpoint()
+	var n: int = ctl.inst.devices.size()
+	assert_true(not ctl._restore({"version": 99}), "invalid snapshot refused")
+	assert_eq(ctl.inst.devices.size(), n, "model untouched")

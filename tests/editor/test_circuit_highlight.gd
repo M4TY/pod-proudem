@@ -92,5 +92,7 @@ func test_highlight_cleared_on_empty_click_and_model_replace() -> void:
 	ctl.click(Vector2(-50.0, -50.0))
 	assert_eq(ctl.highlight_breaker, "", "cleared by hand click into empty space")
 	ctl.highlight_breaker = "b16_1"
+	ctl.backup_path = "user://test_highlight_backup.elektro"
 	ctl.new_installation()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ctl.backup_path))
 	assert_eq(ctl.highlight_breaker, "", "cleared when the model is replaced")

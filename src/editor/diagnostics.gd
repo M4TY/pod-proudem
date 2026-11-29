@@ -83,7 +83,7 @@ static func breaker_reach(ctl: EditorController, din_id: String) -> Dictionary:
 		if dn["id"] == din_id and String(dn["type"]).begins_with("breaker"):
 			is_breaker = true
 	if is_breaker:
-		ctl.tick(0.0)
+		ctl.sync()
 		var reach: Dictionary = {}
 		for node: String in _component(_graph(ctl, false), Installation.PANEL_ID + "/" + din_id + "/out", [BAR_N, BAR_PE]):
 			reach[node] = true

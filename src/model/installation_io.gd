@@ -202,4 +202,31 @@ static func _parse(d: Dictionary) -> Variant:
 		if not (k is String and _is_num(counters[k])):
 			return malformed
 		inst._counters[k] = int(counters[k])
+	_raise_counters(inst)
 	return inst
+
+
+## A hand-edited low counter must not reissue an existing id: raise each scope counter to at
+## least the highest numeric suffix among the ids of that scope.
+static func _raise_counters(inst: Installation) -> void:
+	for id: String in inst.devices:
+		var d: PlacedDevice = inst.devices[id]
+		_raise(inst, "dev:" + d.type_id, id)
+		for wg: Dictionary in d.wagos:
+			_raise(inst, "wago:" + id, wg["id"])
+		for dn: Dictionary in d.din:
+			_raise(inst, "din:" + String(dn["type"]), dn["id"])
+	for id: String in inst.cables:
+		_raise(inst, "cable", id)
+	for id: String in inst.wires:
+		if (inst.wires[id] as Wire).cable_id.is_empty():  # cable cores are named after their cable
+			_raise(inst, "jumper", id)
+
+
+static func _raise(inst: Installation, scope: String, id: String) -> void:
+	var i: int = id.length()
+	while i > 0 and id[i - 1] >= "0" and id[i - 1] <= "9":
+		i -= 1
+	if i == id.length():
+		return
+	inst._counters[scope] = maxi(int(inst._counters.get(scope, 0)), int(id.substr(i)))

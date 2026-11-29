@@ -6,6 +6,7 @@ extends RefCounted
 const Tool: Dictionary = EditorTool.Tool
 const UNDO_LIMIT: int = 100
 const AUTOSAVE_PATH: String = "user://autosave.elektro"
+const AUTOSAVE_BACKUP_PATH: String = "user://autosave.prev.elektro"
 const AUTOSAVE_DELAY: float = 2.0  # real seconds since the last change before autosaving
 enum CableState { DEAD, LIVE, WARM, OVER }
 
@@ -40,6 +41,7 @@ var _snapshot_revision: int = -1
 var _autosave_sig: int = 0  # state_signature() of the last autosaved (or restored) state
 var _autosave_seen_sig: int = 0
 var _autosave_idle: float = 0.0
+var backup_path: String = AUTOSAVE_BACKUP_PATH  # where New/Open back up a non-empty build
 
 
 func _init(inst_: Installation) -> void:
@@ -336,6 +338,11 @@ func _sync() -> void:
 		_fresh_appliances.clear()
 
 
+## Public wrapper: rebuilds the circuit when the model changed, without closing an undo step.
+func sync() -> void:
+	_sync()
+
+
 func save_to(path: String) -> bool:
 	checkpoint()
 	_sync()
@@ -350,6 +357,7 @@ func load_from(path: String) -> bool:
 	if not bool(res["ok"]):
 		message = String(res["error"])
 		return false
+	_backup_current()
 	_replace_model(res["inst"], res["switching"])
 	message = tr("Načteno.")
 	return true
@@ -370,20 +378,26 @@ func autosave_tick(real_dt: float, path: String) -> bool:
 	_autosave_idle += real_dt
 	if _autosave_idle < AUTOSAVE_DELAY:
 		return false
-	_autosave_sig = sig
-	_autosave_idle = 0.0
+	_autosave_idle = 0.0  # on failure this also makes the next attempt wait AUTOSAVE_DELAY
 	var err: String = SaveFile.write(path, inst, sim.circuit)
 	if not err.is_empty():
-		message = err
-	return err.is_empty()
+		message = tr("Automatické uložení selhalo: ") + err
+		return false
+	_autosave_sig = sig
+	return true
 
 
 ## Saves right away (window close), regardless of the delay, when something changed.
 func autosave_force(path: String) -> void:
 	_sync()
 	var sig: int = state_signature()
-	if sig != _autosave_sig and SaveFile.write(path, inst, sim.circuit).is_empty():
+	if sig == _autosave_sig:
+		return
+	var err: String = SaveFile.write(path, inst, sim.circuit)
+	if err.is_empty():
 		_autosave_sig = sig
+	else:
+		message = tr("Automatické uložení selhalo: ") + err
 
 
 ## Startup: continues the autosaved installation when there is one. The restore is not undoable.
@@ -393,6 +407,10 @@ func restore_autosave(path: String) -> void:
 	if load_from(path):
 		message = tr("Pokračuješ v uložené stavbě.")
 	else:
+		# keep the bad file for inspection: the first edit would autosave over it
+		var bad: String = path.get_basename() + ".bad.elektro"
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(bad))
+		DirAccess.rename_absolute(ProjectSettings.globalize_path(path), ProjectSettings.globalize_path(bad))
 		_replace_model(Installation.new_default(), {})
 		message = tr("Automatické uložení je poškozené, začínáš znovu.")
 	_undo_stack.clear()
@@ -405,8 +423,19 @@ func restore_autosave(path: String) -> void:
 
 func new_installation() -> void:
 	checkpoint()
+	var backed_up: bool = _backup_current()
 	_replace_model(Installation.new_default(), {})
-	message = tr("Nová stavba.")
+	message = tr("Nová stavba. Předchozí je zálohovaná.") if backed_up else tr("Nová stavba.")
+
+
+## Writes the current model to backup_path when it holds more than the empty panel.
+## Returns true when a backup was written.
+func _backup_current() -> bool:
+	var panel: PlacedDevice = inst.devices[Installation.PANEL_ID]
+	if inst.devices.size() <= 1 and panel.din.is_empty() and inst.wires.is_empty():
+		return false
+	_sync()
+	return SaveFile.write(backup_path, inst, sim.circuit).is_empty()
 
 
 ## Replaces the model in place and starts a fresh simulation (no heat or damage carried over).
@@ -467,7 +496,8 @@ func undo() -> bool:
 	if _undo_stack.is_empty():
 		return false
 	_redo_stack.append(_snapshot)
-	_restore(_undo_stack.pop_back())
+	if not _restore(_undo_stack.pop_back()):
+		return false
 	message = tr("Vráceno.")
 	return true
 
@@ -477,21 +507,25 @@ func redo() -> bool:
 	if _redo_stack.is_empty():
 		return false
 	_undo_stack.append(_snapshot)
-	_restore(_redo_stack.pop_back())
+	if not _restore(_redo_stack.pop_back()):
+		return false
 	message = tr("Znovu provedeno.")
 	return true
 
 
 ## Restores a snapshot into the live model. The simulator is kept: _sync() swaps in the rebuilt
 ## circuit and carries switch state and heat over. Undo is rewinding time, so it never shocks.
-func _restore(snapshot: Dictionary) -> void:
+func _restore(snapshot: Dictionary) -> bool:
 	var res: Dictionary = InstallationIO.from_dict(snapshot)
+	if not bool(res["ok"]):
+		return false
 	inst.assign_from(res["inst"])
 	_snapshot = snapshot
 	_snapshot_revision = inst.revision
 	_sync()
 	last_shock = null
 	_after_model_replaced(false)
+	return true
 
 
 func tick(real_dt: float) -> void:

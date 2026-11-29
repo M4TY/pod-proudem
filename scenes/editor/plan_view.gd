@@ -399,18 +399,21 @@ func _draw_cables(hov: Dictionary) -> void:
 	for cid: String in ctl.inst.cables:
 		var pts: PackedVector2Array = _polyline(ctl.inst.cables[cid])
 		var col: Color = STATE_COLORS[ctl.cable_state(cid)]
+		var dimmed: bool = false
 		var emph: bool = cid == ctl.selected or cid == hovered
 		var width: float = 6.0 if emph else 4.0
 		if not hl.is_empty():
 			if (hl["cables"] as Array).has(cid):
 				width += 3.0
 			else:
-				col = Color(col, DIM_ALPHA)
+				dimmed = true
+				col = col.lerp(COL_ROOM, 0.75)  # opaque and pale: overlapping cables must not add up
 		if cid == ctl.selected:
 			draw_polyline(pts, COL_SELECT, width + 6.0, true)
 		elif cid == hovered:
 			draw_polyline(pts, COL_DELETE if ctl.tool == EditorTool.Tool.DELETE else COL_HOVER, width + 6.0, true)
-		draw_polyline(pts, Color(col.darkened(0.45), col.a), width + 2.0, true)
+		if not dimmed:
+			draw_polyline(pts, col.darkened(0.45), width + 2.0, true)
 		draw_polyline(pts, col, width, true)
 		for i: int in range(1, pts.size() - 1):
 			draw_circle(pts[i], width / 2.0 + 1.0, col)

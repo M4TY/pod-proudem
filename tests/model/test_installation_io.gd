@@ -104,3 +104,19 @@ func test_assign_from_keeps_reference_and_bumps_revision() -> void:
 	assert_true(a.revision > ra and a.revision > rb)
 	assert_eq(a._counters.get("dev:socket"), maxi(1, int(b._counters.get("dev:socket", 0))))
 	assert_eq(a._counters.get("cable"), b._counters.get("cable"))
+
+
+func test_low_counters_cannot_reissue_ids() -> void:
+	var inst: Installation = Installation.new_default()
+	var a: String = inst.add_device("socket", Vector2(1.0, 0.0))
+	var b: String = inst.add_device("socket", Vector2(2.0, 0.0))
+	var c: String = inst.add_cable("cyky_3x1_5", Installation.PANEL_ID, a, PackedVector2Array())
+	var d: Dictionary = JSON.parse_string(JSON.stringify(InstallationIO.to_dict(inst)))
+	d["counters"] = {}
+	var res: Dictionary = InstallationIO.from_dict(d)
+	assert_true(bool(res["ok"]), String(res["error"]))
+	var loaded: Installation = res["inst"]
+	var fresh: String = loaded.add_device("socket", Vector2(3.0, 0.0))
+	assert_true(not [a, b].has(fresh), "device id %s is new" % fresh)
+	var fc: String = loaded.add_cable("cyky_3x1_5", Installation.PANEL_ID, a, PackedVector2Array())
+	assert_true(fc != c, "cable id is new")

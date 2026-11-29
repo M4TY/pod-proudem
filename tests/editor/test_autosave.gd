@@ -69,6 +69,7 @@ func test_restore_corrupt_autosave() -> void:
 	assert_true(ctl.message.contains("poškozené"), ctl.message)
 	assert_true(not ctl.can_undo())
 	_rm(p)
+	_rm(p.get_basename() + ".bad.elektro")
 
 
 func test_restore_missing_autosave() -> void:
@@ -76,3 +77,37 @@ func test_restore_missing_autosave() -> void:
 	ctl.restore_autosave(_path("missing"))
 	assert_eq(ctl.inst.devices.size(), 1)
 	assert_eq(ctl.message, "")
+
+
+func test_restore_corrupt_autosave_keeps_bad_file() -> void:
+	var p: String = _path("badkeep")
+	var bad: String = p.get_basename() + ".bad.elektro"
+	_rm(bad)
+	var f: FileAccess = FileAccess.open(p, FileAccess.WRITE)
+	f.store_string("xx")
+	f.close()
+	_ctl().restore_autosave(p)
+	assert_true(not FileAccess.file_exists(p), "bad file moved away")
+	assert_true(FileAccess.file_exists(bad), "bad file kept")
+	_rm(bad)
+	_rm(p)
+
+
+func test_failed_autosave_retries_and_keeps_signature() -> void:
+	var p: String = "user://test_no_such_dir/autosave.elektro"
+	var ctl: EditorController = _ctl()
+	AcceptanceBuilder.new(ctl).place("socket", Vector2(1.0, 0.0))
+	assert_true(not ctl.autosave_tick(2.5, p), "write fails")
+	assert_true(ctl.message.begins_with("Automatické uložení selhalo: "), ctl.message)
+	assert_true(not ctl.autosave_tick(1.0, p), "waits before retrying")
+	ctl.message = ""
+	assert_true(not ctl.autosave_tick(1.5, p), "retries after the delay and fails again")
+	assert_true(not ctl.message.is_empty(), "second attempt was made")
+	# force-save also reports and does not mark the state as saved
+	ctl.message = ""
+	ctl.autosave_force(p)
+	assert_true(ctl.message.begins_with("Automatické uložení selhalo: "), ctl.message)
+	var good: String = _path("retry_ok")
+	_rm(good)
+	assert_true(ctl.autosave_tick(2.5, good), "still unsaved, saves to a good path")
+	_rm(good)
