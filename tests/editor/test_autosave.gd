@@ -1,0 +1,78 @@
+extends TestCase
+## Autosave: delayed write after a change, restore at startup, corrupt and missing files.
+
+
+func _path(name: String) -> String:
+	return "user://test_autosave_%s.elektro" % name
+
+
+func _rm(p: String) -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+
+
+func _ctl() -> EditorController:
+	return EditorController.new(Installation.new_default())
+
+
+func test_autosave_waits_for_delay() -> void:
+	var p: String = _path("delay")
+	_rm(p)
+	var ctl: EditorController = _ctl()
+	assert_true(not ctl.autosave_tick(5.0, p), "unchanged model is not saved")
+	AcceptanceBuilder.new(ctl).place("socket", Vector2(1.0, 0.0))
+	assert_true(not ctl.autosave_tick(1.0, p), "too early")
+	assert_true(not FileAccess.file_exists(p))
+	assert_true(ctl.autosave_tick(1.5, p), "delay elapsed")
+	assert_true(FileAccess.file_exists(p))
+	assert_true(not ctl.autosave_tick(5.0, p), "nothing new to save")
+	_rm(p)
+
+
+func test_autosave_waits_for_quiet_after_switching() -> void:
+	var p: String = _path("switch")
+	_rm(p)
+	var ctl: EditorController = _ctl()
+	ctl.inst.insert_typical_panel()
+	ctl.tick(0.1)
+	ctl.autosave_tick(5.0, p)
+	ctl.autosave_tick(5.0, p)
+	_rm(p)
+	ctl.toggle_din("b10_1")
+	assert_true(not ctl.autosave_tick(1.0, p))
+	assert_true(ctl.autosave_tick(2.0, p), "switch position change is autosaved too")
+	_rm(p)
+
+
+func test_restore_autosave_roundtrip() -> void:
+	var p: String = _path("round")
+	var ctl: EditorController = _ctl()
+	var id: String = AcceptanceBuilder.new(ctl).place("socket", Vector2(1.0, 0.0))
+	assert_true(ctl.save_to(p))
+	var fresh: EditorController = _ctl()
+	fresh.restore_autosave(p)
+	assert_true(fresh.inst.devices.has(id), "device restored")
+	assert_true(not fresh.can_undo(), "restore is not undoable")
+	assert_true(not fresh.can_redo())
+	assert_true(not fresh.autosave_tick(5.0, p), "restored state is not re-saved")
+	_rm(p)
+
+
+func test_restore_corrupt_autosave() -> void:
+	var p: String = _path("corrupt")
+	var f: FileAccess = FileAccess.open(p, FileAccess.WRITE)
+	f.store_string("xx")
+	f.close()
+	var ctl: EditorController = _ctl()
+	AcceptanceBuilder.new(ctl).place("socket", Vector2(1.0, 0.0))
+	ctl.restore_autosave(p)
+	assert_eq(ctl.inst.devices.size(), 1, "only the panel")
+	assert_true(ctl.message.contains("poškozené"), ctl.message)
+	assert_true(not ctl.can_undo())
+	_rm(p)
+
+
+func test_restore_missing_autosave() -> void:
+	var ctl: EditorController = _ctl()
+	ctl.restore_autosave(_path("missing"))
+	assert_eq(ctl.inst.devices.size(), 1)
+	assert_eq(ctl.message, "")

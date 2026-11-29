@@ -5,6 +5,8 @@ extends RefCounted
 
 const Tool: Dictionary = EditorTool.Tool
 const UNDO_LIMIT: int = 100
+const AUTOSAVE_PATH: String = "user://autosave.elektro"
+const AUTOSAVE_DELAY: float = 2.0  # real seconds since the last change before autosaving
 enum CableState { DEAD, LIVE, WARM, OVER }
 
 var inst: Installation
@@ -32,6 +34,9 @@ var _undo_stack: Array[Dictionary] = []  # snapshots (InstallationIO.to_dict) be
 var _redo_stack: Array[Dictionary] = []
 var _snapshot: Dictionary = {}  # snapshot of the model at _snapshot_revision
 var _snapshot_revision: int = -1
+var _autosave_sig: int = 0  # state_signature() of the last autosaved (or restored) state
+var _autosave_seen_sig: int = 0
+var _autosave_idle: float = 0.0
 
 
 func _init(inst_: Installation) -> void:
@@ -40,6 +45,8 @@ func _init(inst_: Installation) -> void:
 	_built_revision = inst.revision
 	_snapshot = InstallationIO.to_dict(inst)
 	_snapshot_revision = inst.revision
+	_autosave_sig = state_signature()
+	_autosave_seen_sig = _autosave_sig
 
 
 func set_tool(t: int, type_id: String = "") -> void:
@@ -324,6 +331,54 @@ func load_from(path: String) -> bool:
 	_replace_model(res["inst"], res["switching"])
 	message = tr("Načteno.")
 	return true
+
+
+## Saves to `path` once the model (wiring or switch positions) changed and stayed unchanged for
+## AUTOSAVE_DELAY real seconds. Returns true when it saved. Errors only go to `message`.
+func autosave_tick(real_dt: float, path: String) -> bool:
+	_sync()
+	var sig: int = state_signature()
+	if sig == _autosave_sig:
+		_autosave_seen_sig = sig
+		_autosave_idle = 0.0
+		return false
+	if sig != _autosave_seen_sig:
+		_autosave_seen_sig = sig
+		_autosave_idle = 0.0
+	_autosave_idle += real_dt
+	if _autosave_idle < AUTOSAVE_DELAY:
+		return false
+	_autosave_sig = sig
+	_autosave_idle = 0.0
+	var err: String = SaveFile.write(path, inst, sim.circuit)
+	if not err.is_empty():
+		message = err
+	return err.is_empty()
+
+
+## Saves right away (window close), regardless of the delay, when something changed.
+func autosave_force(path: String) -> void:
+	_sync()
+	var sig: int = state_signature()
+	if sig != _autosave_sig and SaveFile.write(path, inst, sim.circuit).is_empty():
+		_autosave_sig = sig
+
+
+## Startup: continues the autosaved installation when there is one. The restore is not undoable.
+func restore_autosave(path: String) -> void:
+	if not FileAccess.file_exists(path):
+		return
+	if load_from(path):
+		message = tr("Pokračuješ v uložené stavbě.")
+	else:
+		_replace_model(Installation.new_default(), {})
+		message = tr("Automatické uložení je poškozené, začínáš znovu.")
+	_undo_stack.clear()
+	_redo_stack.clear()
+	_snapshot = InstallationIO.to_dict(inst)
+	_snapshot_revision = inst.revision
+	_autosave_sig = state_signature()
+	_autosave_seen_sig = _autosave_sig
 
 
 func new_installation() -> void:

@@ -8,7 +8,13 @@ const COL_ACTIVE := Color(0.13, 0.42, 0.85)
 const COL_KEY := Color(1, 1, 1, 0.45)
 const COL_SECTION := Color(0.7, 0.72, 0.76)
 
+signal new_requested
+signal open_requested
+signal save_requested
+
 var ctl: EditorController
+var _undo_button: Button
+var _redo_button: Button
 var _entries: Array[Dictionary] = []  # {tool, type, button}
 
 
@@ -22,6 +28,17 @@ func setup(ctl_: EditorController) -> void:
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 4)
 	scroll.add_child(box)
+	_section(box, tr("Stavba"))
+	var file_row: HBoxContainer = _row(box)
+	_action(file_row, tr("Nová"), func() -> void: new_requested.emit())
+	_action(file_row, tr("Otevřít…"), func() -> void: open_requested.emit())
+	_action(box, tr("Uložit…"), func() -> void: save_requested.emit())
+	var undo_row: HBoxContainer = _row(box)
+	_undo_button = _action(undo_row, tr("↶ Zpět"), func() -> void: ctl.undo())
+	_redo_button = _action(undo_row, tr("↷ Znovu"), func() -> void: ctl.redo())
+	_undo_button.tooltip_text = tr("⌘Z")
+	_redo_button.tooltip_text = tr("⌘⇧Z")
+	box.add_child(HSeparator.new())
 	_add(box, tr("Ruka"), EditorTool.Tool.HAND, "", "hand")
 	_section(box, tr("Prvky"))
 	_add(box, tr("Zásuvka"), EditorTool.Tool.PLACE, "socket", "socket")
@@ -42,6 +59,26 @@ func setup(ctl_: EditorController) -> void:
 	box.add_child(row)
 	_add(row, tr("Kleště"), EditorTool.Tool.CLAMP, "", "clamp", true)
 	_add(row, tr("Smazat"), EditorTool.Tool.DELETE, "", "delete", true)
+
+
+func _row(box: VBoxContainer) -> HBoxContainer:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	box.add_child(row)
+	return row
+
+
+## Plain action button (no tool, no icon); shares a row when the parent is an HBoxContainer.
+func _action(parent: BoxContainer, text: String, on_press: Callable) -> Button:
+	var b: Button = Button.new()
+	b.text = text
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 20)
+	b.pressed.connect(on_press)
+	parent.add_child(b)
+	return b
 
 
 func _section(box: VBoxContainer, text: String) -> void:
@@ -136,6 +173,8 @@ func select(index: int) -> void:
 
 
 func refresh() -> void:
+	_undo_button.disabled = not ctl.can_undo()
+	_redo_button.disabled = not ctl.can_redo()
 	for e: Dictionary in _entries:
 		var active: bool = ctl.tool == e["tool"]
 		if active and e["tool"] == EditorTool.Tool.PLACE:

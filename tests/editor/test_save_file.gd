@@ -160,3 +160,20 @@ func test_apply_switching_ignores_unknown_ids() -> void:
 	SaveFile.apply_switching(ctl.sim.circuit, state)
 	assert_eq(sw.state, before, "wrong-size state skipped")
 	assert_true(not (ctl.sim.circuit.get_element(B16) as Breaker).closed, "breaker applied")
+
+
+func test_write_unwritable_path_returns_error() -> void:
+	var ctl: EditorController = EditorController.new(Installation.new_default())
+	var p: String = "user://no_such_dir_xyz/x.elektro"
+	assert_true(SaveFile.write(p, ctl.inst, ctl.sim.circuit) != "", "error message")
+	assert_true(not FileAccess.file_exists(p))
+
+
+func test_write_overwrites_without_leftover_tmp() -> void:
+	var p: String = _path("overwrite")
+	_write_text(p, "old")
+	var ctl: EditorController = EditorController.new(Installation.new_default())
+	assert_eq(SaveFile.write(p, ctl.inst, ctl.sim.circuit), "")
+	assert_true(SaveFile.read(p)["ok"], "new content readable")
+	assert_true(not FileAccess.file_exists(p + ".tmp"), "tmp renamed away")
+	_rm(p)

@@ -56,11 +56,21 @@ static func write(path: String, inst: Installation, circuit: Circuit) -> String:
 		"installation": InstallationIO.to_dict(inst),
 		"switching": switching_state(circuit),
 	}
-	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	# write next to the target and rename over it, so a failed write never truncates an existing file
+	var fail: String = TranslationServer.translate("Soubor se nepodařilo uložit.")
+	var tmp: String = path + ".tmp"
+	var f: FileAccess = FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
-		return TranslationServer.translate("Soubor se nepodařilo uložit.")
+		return fail
 	f.store_string(JSON.stringify(data, "\t"))
+	var write_err: Error = f.get_error()
 	f.close()
+	if write_err != OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+		return fail
+	if DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(path)) != OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+		return fail
 	return ""
 
 

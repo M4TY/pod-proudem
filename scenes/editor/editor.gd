@@ -29,13 +29,19 @@ var detail: DetailView
 var middle: HBoxContainer
 var shock_flash: ColorRect
 var _shock_tween: Tween = null
+var _shot_mode: bool = false  # screenshot run: never reads or writes the autosave
+var _dialog: FileDialog
 
 
 func _ready() -> void:
 	ctl = EditorController.new(Installation.new_default())
-	_build_ui()
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var shot: int = args.find("--shot")
+	_shot_mode = shot >= 0
+	if not _shot_mode:
+		get_tree().set_auto_accept_quit(false)
+		ctl.restore_autosave(EditorController.AUTOSAVE_PATH)
+	_build_ui()
 	if shot >= 0 and shot + 1 < args.size():
 		var shot_name: String = args[shot + 1]
 		detail.hover_enabled = false
@@ -81,6 +87,9 @@ func _build_ui() -> void:
 
 	toolbar = Toolbar.new()
 	toolbar.setup(ctl)
+	toolbar.new_requested.connect(_new)
+	toolbar.open_requested.connect(_open)
+	toolbar.save_requested.connect(_save)
 	middle.add_child(toolbar)
 
 	plan = PlanView.new()
@@ -109,12 +118,73 @@ func _build_ui() -> void:
 	shock_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
 	shock_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(shock_flash)
+
+	_dialog = FileDialog.new()
+	_dialog.use_native_dialog = true
+	_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	_dialog.add_filter("*.%s ; %s" % [SaveFile.EXTENSION, tr("Stavba ElektroGame")])
+	_dialog.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
+	_dialog.file_selected.connect(_on_file_selected)
+	add_child(_dialog)
 	_refresh()
 
 
 func _process(delta: float) -> void:
 	ctl.tick(delta)
+	if not _shot_mode:
+		ctl.autosave_tick(delta, EditorController.AUTOSAVE_PATH)
 	_refresh()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and not _shot_mode:
+		ctl.checkpoint()
+		ctl.autosave_force(EditorController.AUTOSAVE_PATH)
+		get_tree().quit()
+
+
+func _new() -> void:
+	ctl.new_installation()
+
+
+func _open() -> void:
+	_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_dialog.title = tr("Otevřít stavbu")
+	_dialog.popup_centered_ratio(0.7)
+
+
+func _save() -> void:
+	_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	_dialog.title = tr("Uložit stavbu")
+	_dialog.popup_centered_ratio(0.7)
+
+
+func _on_file_selected(path: String) -> void:
+	if _dialog.file_mode == FileDialog.FILE_MODE_OPEN_FILE:
+		ctl.load_from(path)
+	else:
+		ctl.save_to(path if path.get_extension() == SaveFile.EXTENSION else path + "." + SaveFile.EXTENSION)
+
+
+## ⌘Z / ⌘⇧Z / ⌘S / ⌘O / ⌘N. Returns true when the key was a command shortcut.
+func _command_key(k: InputEventKey) -> bool:
+	if not k.is_command_or_control_pressed():
+		return false
+	match k.keycode:
+		KEY_Z:
+			if k.shift_pressed:
+				ctl.redo()
+			else:
+				ctl.undo()
+		KEY_S:
+			_save()
+		KEY_O:
+			_open()
+		KEY_N:
+			_new()
+		_:
+			return false
+	return true
 
 
 func _refresh() -> void:
@@ -154,6 +224,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if not k.pressed:
+		return
+	if _command_key(k):
+		get_viewport().set_input_as_handled()
+		_refresh()
 		return
 	if detail.visible:
 		# in the detail only Esc and the mode keys apply; plan shortcuts must not act behind it

@@ -67,6 +67,7 @@ var dc: DetailController
 var hover_enabled: bool = true  # off for --shot so the real mouse position does not leak in
 
 var _device: String = ""
+var _epoch: int = 0  # ctl.model_epoch the controller state belongs to
 var _title: Label
 var _hint: Label
 var _menu: VBoxContainer
@@ -209,8 +210,13 @@ func refresh() -> void:
 	if not visible:
 		_device = ""
 		dc = null
+		_epoch = ctl.model_epoch
 		return
 	ensure_controller()
+	if _epoch != ctl.model_epoch:  # undo/redo/load: probes and a half-chosen wire end may point nowhere
+		_epoch = ctl.model_epoch
+		dc.clear_probes()
+		dc.selected_end = ""
 	_message.text = ctl.message if not ctl.message.is_empty() else " "
 	_message_box.modulate.a = 0.0 if ctl.message.is_empty() else 1.0
 	if _typical_button != null:
@@ -228,6 +234,7 @@ func ensure_controller() -> void:
 	if dc != null and _device == ctl.detail_device:
 		return
 	_device = ctl.detail_device
+	_epoch = ctl.model_epoch
 	dc = DetailController.new(ctl, _device)
 	_layout_key = ""
 	var d: PlacedDevice = ctl.inst.devices[_device]
