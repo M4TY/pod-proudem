@@ -40,6 +40,9 @@ const COL_BADGE := Color(1.0, 0.55, 0.0)
 const BADGE_R: float = 13.0  # px, "!" badge on a cable with an unwired end
 const BADGE_FONT_SIZE: int = 22
 const BANNER_FONT_SIZE: int = 24
+const DIM_ALPHA: float = 0.25  # cables and devices outside the highlighted circuit
+const CIRCUIT_LABEL_SIZE: int = 26
+const COL_CIRCUIT_BG := Color(0.1, 0.35, 0.6, 0.92)
 const BANNER_MARGIN: float = 12.0  # px
 const BANNER_PAD: float = 12.0  # px
 const COL_BANNER := Color(1.0, 0.93, 0.6, 0.97)
@@ -56,6 +59,7 @@ const STATE_COLORS: Array[Color] = [
 	Color(0.9, 0.08, 0.08),  # OVER
 ]
 
+var _alpha: float = 1.0  # opacity of the device labels being drawn
 var ctl: EditorController
 var zoom: float = 1.0
 var origin: Vector2 = Vector2.ZERO  # screen position of world (0, 0)
@@ -282,6 +286,7 @@ func _draw() -> void:
 	_draw_place_preview(hov)
 	_draw_legend()
 	_draw_empty_panel_banner()
+	_draw_circuit_label()
 	_draw_cable_tip(hov)
 
 
@@ -390,16 +395,22 @@ func _polyline(c: Cable) -> PackedVector2Array:
 
 func _draw_cables(hov: Dictionary) -> void:
 	var hovered: String = str(hov.get("cable", ""))
+	var hl: Dictionary = ctl.highlight()
 	for cid: String in ctl.inst.cables:
 		var pts: PackedVector2Array = _polyline(ctl.inst.cables[cid])
 		var col: Color = STATE_COLORS[ctl.cable_state(cid)]
 		var emph: bool = cid == ctl.selected or cid == hovered
 		var width: float = 6.0 if emph else 4.0
+		if not hl.is_empty():
+			if (hl["cables"] as Array).has(cid):
+				width += 3.0
+			else:
+				col = Color(col, DIM_ALPHA)
 		if cid == ctl.selected:
 			draw_polyline(pts, COL_SELECT, width + 6.0, true)
 		elif cid == hovered:
 			draw_polyline(pts, COL_DELETE if ctl.tool == EditorTool.Tool.DELETE else COL_HOVER, width + 6.0, true)
-		draw_polyline(pts, col.darkened(0.45), width + 2.0, true)
+		draw_polyline(pts, Color(col.darkened(0.45), col.a), width + 2.0, true)
 		draw_polyline(pts, col, width, true)
 		for i: int in range(1, pts.size() - 1):
 			draw_circle(pts[i], width / 2.0 + 1.0, col)
@@ -446,6 +457,19 @@ func _draw_empty_panel_banner() -> void:
 		HORIZONTAL_ALIGNMENT_CENTER, width, BANNER_FONT_SIZE, -1, COL_INK)
 
 
+## "Okruh: <jistič>" tag at the top of the plan while a circuit is highlighted.
+func _draw_circuit_label() -> void:
+	if ctl.highlight().is_empty():
+		return
+	var font: Font = get_theme_default_font()
+	var text: String = tr("Okruh: %s") % CircuitBuilder.display_name(ctl.inst, ctl.highlight_breaker)
+	var ts: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, CIRCUIT_LABEL_SIZE)
+	var box: Rect2 = Rect2(Vector2(size.x / 2.0 - ts.x / 2.0 - BANNER_PAD, BANNER_MARGIN), ts + Vector2(2.0, 1.0) * BANNER_PAD)
+	draw_rect(box, COL_CIRCUIT_BG)
+	draw_string(font, box.position + Vector2(BANNER_PAD, BANNER_PAD * 0.5 + font.get_ascent(CIRCUIT_LABEL_SIZE)), text,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, CIRCUIT_LABEL_SIZE, Color.WHITE)
+
+
 func _draw_draft(hov: Dictionary) -> void:
 	if ctl.tool != EditorTool.Tool.CABLE or ctl.cable_from.is_empty() or not ctl.inst.devices.has(ctl.cable_from):
 		return
@@ -464,9 +488,13 @@ func _draw_devices(hov: Dictionary) -> void:
 	var r: float = marker_radius()
 	var hovered: String = str(hov.get("device", ""))
 	var font: Font = get_theme_default_font()
+	var hl: Dictionary = ctl.highlight()
 	for id: String in ctl.inst.devices:
 		var d: PlacedDevice = ctl.inst.devices[id]
 		var c: Vector2 = to_screen(d.position)
+		var dimmed: bool = not hl.is_empty() and id != Installation.PANEL_ID and not (hl["devices"] as Array).has(id)
+		var a: float = DIM_ALPHA if dimmed else 1.0
+		_alpha = a
 		var st: Dictionary = ctl.device_state(id)
 		var lit: bool = bool(st.get("lit", false))
 		var ring_r: float = r * (1.9 if d.type_id == "panel" else 1.35)
@@ -474,13 +502,14 @@ func _draw_devices(hov: Dictionary) -> void:
 			draw_arc(c, ring_r, 0.0, TAU, 40, COL_SELECT, 4.0, true)
 		elif id == hovered or id == ctl.cable_from:
 			draw_arc(c, ring_r, 0.0, TAU, 40, COL_DELETE if ctl.tool == EditorTool.Tool.DELETE else COL_HOVER, 4.0, true)
-		draw_marker(self, d.type_id, c, r, lit, 1.0, _device_info(d)["wall_dir"])
+		draw_marker(self, d.type_id, c, r, lit, a, _device_info(d)["wall_dir"])
 		if d.type_id == "socket" and not d.appliance.is_empty():
 			var on: bool = bool(st.get("appliance_on", false)) and float(st.get("current", 0.0)) > SimConstants.LIGHT_LIT_CURRENT
 			var badge: Vector2 = c + Vector2(r * 0.75, -r * 0.75)
-			draw_circle(badge, r * 0.38, COL_RUNNING if on else COL_IDLE)
-			draw_arc(badge, r * 0.38, 0.0, TAU, 16, COL_MARKER, 2.0, true)
+			draw_circle(badge, r * 0.38, Color(COL_RUNNING if on else COL_IDLE, a))
+			draw_arc(badge, r * 0.38, 0.0, TAU, 16, Color(COL_MARKER, a), 2.0, true)
 		_draw_label(font, d, c, r)
+	_alpha = 1.0
 
 
 ## Draws a device symbol (shared with the toolbar icons).
@@ -618,8 +647,8 @@ func _draw_label(font: Font, d: PlacedDevice, c: Vector2, r: float) -> void:
 
 
 func _text(font: Font, pos: Vector2, text: String, fs: int, col: Color) -> void:
-	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(COL_ROOM, 0.92))
-	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(COL_ROOM, 0.92 * _alpha))
+	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col, col.a * _alpha))
 
 
 func _draw_place_preview(hov: Dictionary) -> void:

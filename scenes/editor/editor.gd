@@ -63,6 +63,8 @@ func _ready() -> void:
 			_build_plan_clamp()
 		elif shot_name == "diagnose":
 			_build_diagnose()
+		elif shot_name == "circuit_highlight":
+			_build_circuit_highlight()
 		_take_screenshot_and_quit(shot_name)
 
 
@@ -254,6 +256,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	match k.keycode:
 		KEY_ESCAPE:
+			ctl.highlight_breaker = ""
 			if ctl.cable_from.is_empty():
 				ctl.selected = ""
 			ctl.cancel()
@@ -311,6 +314,14 @@ func _build_demo() -> void:
 ## light switched on, kettle and heater running in the kitchen.
 func _build_acceptance() -> void:
 	ctl.selected = _acceptance_ids()["k1"]
+	_refresh()
+
+
+## Acceptance installation with the B16 (kitchen) circuit highlighted and the panel selected.
+func _build_circuit_highlight() -> void:
+	_build_acceptance()
+	ctl.selected = Installation.PANEL_ID
+	ctl.highlight_breaker = "b16_1"
 	_refresh()
 
 

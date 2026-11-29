@@ -124,6 +124,13 @@ func _build_device(d: PlacedDevice) -> void:
 		_content.add_child(_diag_box)
 		if _diag_for == id:
 			_fill_diagnosis()
+	if d.type_id in ["light", "socket", "junction_box"] or d.type_id.begins_with("switch"):
+		var feeders: Array[String] = Diagnostics.breakers_of(ctl, id)
+		if feeders.is_empty():
+			_label(tr("Okruh: nenapojeno na jistič"))
+		else:
+			_label(tr("Okruh: %s") % CircuitBuilder.display_name(ctl.inst, feeders[0]))
+			_circuit_button(feeders[0])
 	if d.type_id in ["junction_box", "socket", "light", "panel"] or d.type_id.begins_with("switch"):
 		var b: Button = _button(tr("Otevřít detail"))
 		b.pressed.connect(func() -> void: ctl.open_detail(id))
@@ -208,6 +215,8 @@ func _build_panel(d: PlacedDevice) -> void:
 		var b: Button = _button("")
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.pressed.connect(func() -> void: ctl.toggle_din(din_id))
+		if String(dn["type"]).begins_with("breaker"):
+			_circuit_button(din_id)
 		_live.append({"node": b, "fn": func(btn: Button) -> void:
 			var st: Dictionary = ctl.device_state(din_id)
 			var closed: bool = bool(st.get("closed", false))
@@ -217,6 +226,16 @@ func _build_panel(d: PlacedDevice) -> void:
 			btn.text = txt
 			_set_color(btn, "font_color", COL_ON if closed else COL_OFF)
 			_set_color(btn, "font_hover_color", COL_ON if closed else COL_OFF)})
+
+
+## "Ukázat okruh" toggle for a breaker; looks pressed while that breaker is highlighted.
+func _circuit_button(din_id: String) -> void:
+	var b: Button = _button(tr("Ukázat okruh"))
+	b.toggle_mode = true
+	b.pressed.connect(func() -> void:
+		ctl.highlight_breaker = "" if ctl.highlight_breaker == din_id else din_id)
+	_live.append({"node": b, "fn": func(btn: Button) -> void:
+		btn.set_pressed_no_signal(ctl.highlight_breaker == din_id)})
 
 
 # ---- cables ----

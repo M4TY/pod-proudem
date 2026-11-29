@@ -24,10 +24,13 @@ var detail_device: String = ""
 var clamp_target: String = ""  # cable last clamped with the Kleště tool
 var reading: Dictionary = {}  # Instruments.clamp_cable result of clamp_target, {} = none
 var speed: float = 1.0
+var highlight_breaker: String = ""  # DIN breaker whose circuit the plan emphasises, "" = none
 var paused: bool = false
 var model_epoch: int = 0  # bumped whenever the whole model is replaced (load, new, undo/redo)
 
 var _built_revision: int = -1
+var _highlight_cache: Dictionary = {}
+var _highlight_key: String = ""
 var _wall_cache: Dictionary = {}  # device type -> bool (wall-mounted)
 var _fresh_appliances: Array[String] = []  # sockets whose newly chosen appliance starts on after the rebuild
 var _undo_stack: Array[Dictionary] = []  # snapshots (InstallationIO.to_dict) before each edit step
@@ -165,11 +168,30 @@ func click(p: Vector2) -> void:
 			_click_clamp(p)
 
 
+## Circuit of `highlight_breaker` ({"devices", "cables"}), {} when none; cached per revision.
+func highlight() -> Dictionary:
+	if highlight_breaker.is_empty():
+		return {}
+	var found: bool = false
+	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+		found = found or dn["id"] == highlight_breaker
+	if not found:
+		highlight_breaker = ""
+		return {}
+	var key: String = "%d/%s" % [inst.revision, highlight_breaker]
+	if key != _highlight_key:
+		_highlight_cache = Diagnostics.breaker_reach(self, highlight_breaker)
+		_highlight_key = key
+	return _highlight_cache
+
+
 func _click_hand(p: Vector2) -> void:
 	message = ""
 	var dev: String = device_at(p)
 	if dev == "":
 		selected = cable_at(p)
+		if selected == "":
+			highlight_breaker = ""
 		return
 	selected = dev
 	var d: PlacedDevice = inst.devices[dev]
@@ -403,6 +425,8 @@ func _replace_model(loaded: Installation, switching: Dictionary) -> void:
 ## Shared cleanup after the model was swapped: UI references that no longer point at an existing
 ## device or cable are cleared (all of them when `clear_all`), and model_epoch is bumped.
 func _after_model_replaced(clear_all: bool) -> void:
+	if clear_all:
+		highlight_breaker = ""
 	if clear_all or not (inst.devices.has(selected) or inst.cables.has(selected)):
 		selected = ""
 	if clear_all or not inst.devices.has(detail_device):

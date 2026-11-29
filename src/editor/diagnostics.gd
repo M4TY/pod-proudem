@@ -71,6 +71,43 @@ static func _circuit_of(ctl: EditorController, device_id: String) -> String:
 	return ""
 
 
+## What a breaker feeds, found topologically: the component of its output over every conductor,
+## connection and switch contact (whatever the switch position), never over the N or PE bar.
+## {"devices": Array[String] (without the panel), "cables": Array[String]}; empty for a non-breaker.
+static func breaker_reach(ctl: EditorController, din_id: String) -> Dictionary:
+	var devices: Array[String] = []
+	var cables: Array[String] = []
+	var panel: PlacedDevice = ctl.inst.devices[Installation.PANEL_ID]
+	var is_breaker: bool = false
+	for dn: Dictionary in panel.din:
+		if dn["id"] == din_id and String(dn["type"]).begins_with("breaker"):
+			is_breaker = true
+	if is_breaker:
+		ctl.tick(0.0)
+		var reach: Dictionary = {}
+		for node: String in _component(_graph(ctl, false), Installation.PANEL_ID + "/" + din_id + "/out", [BAR_N, BAR_PE]):
+			reach[node] = true
+			var dev: String = _node_device(ctl.inst, node)
+			if dev != Installation.PANEL_ID and not devices.has(dev):
+				devices.append(dev)
+		for cid: String in ctl.inst.cables:
+			for wid: String in (ctl.inst.cables[cid] as Cable).wire_ids:
+				if reach.has(wid + "/a") or reach.has(wid + "/b"):
+					cables.append(cid)
+					break
+	return {"devices": devices, "cables": cables}
+
+
+## Breakers (DIN order) whose reach contains the device.
+static func breakers_of(ctl: EditorController, device_id: String) -> Array[String]:
+	var out: Array[String] = []
+	for dn: Dictionary in (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+		if String(dn["type"]).begins_with("breaker") \
+				and (breaker_reach(ctl, dn["id"])["devices"] as Array).has(device_id):
+			out.append(dn["id"])
+	return out
+
+
 # ---- diagnosis ----
 
 ## Full mains voltage across the device and a closed neutral path from the N bar (not a series hookup).
