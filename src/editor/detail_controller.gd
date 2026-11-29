@@ -27,6 +27,7 @@ var _ohm_key: String = ""  # probes + ctl.state_signature() the cache belongs to
 var revision_test: int = RevisionTest.LOOP
 var _rev_cache: Dictionary = {}  # last loop / insulation result
 var _rev_key: String = ""  # test + probes + ctl.state_signature() the cache belongs to
+var _rcd_result: Dictionary = {}  # result of the RCD test run for _rcd_done_key
 var _rcd_done_key: String = ""  # probes of the RCD test already run ("" = none); it never repeats by itself
 
 
@@ -281,6 +282,7 @@ func probe(point_or_end: String) -> void:
 			if probe_a.is_empty() or not probe_b.is_empty():
 				probe_a = point_or_end
 				probe_b = ""
+				_rcd_done_key = ""  # a deliberate new measurement may run the RCD test again
 			else:
 				probe_b = point_or_end
 		_:
@@ -328,8 +330,8 @@ func _revision_reading() -> Dictionary:
 	if revision_test == RevisionTest.RCD:
 		if _rcd_done_key != pair:
 			_rcd_done_key = pair
-			_rev_cache = Revision.rcd_test(ctl, probe_a, probe_b)
-		return _rev_cache
+			_rcd_result = Revision.rcd_test(ctl, probe_a, probe_b)
+		return _rcd_result
 	var key: String = "%d|%s|%d" % [revision_test, pair, ctl.state_signature()]
 	if key != _rev_key:
 		_rev_key = key

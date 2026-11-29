@@ -349,7 +349,7 @@ func _update_meter() -> void:
 				note = tr("Teď klikni na druhý bod (černý hrot).")
 	var verdict: String = ""
 	if dc.mode == DetailController.DetailMode.REVISION:
-		mode_name = tr("Revize — %s") % [tr("smyčka"), tr("izolace"), tr("test chrániče")][dc.revision_test]
+		mode_name = [tr("Revize — smyčka"), tr("Revize — izolace"), tr("Revize — test chrániče")][dc.revision_test]
 		if dc.probe_a.is_empty():
 			note = tr("Klikni na první bod (L nebo měřený bod).")
 		elif dc.probe_b.is_empty():
@@ -361,9 +361,14 @@ func _update_meter() -> void:
 
 ## Fixed-width, always visible test button; the chosen test is filled blue.
 func _style_test_button(b: Button, chosen: bool) -> void:
-	for st: String in ["normal", "hover", "pressed"]:
+	var fills: Dictionary = {
+		"normal": COL_ACTIVE if chosen else Color(0.2, 0.22, 0.27),
+		"hover": COL_ACTIVE if chosen else Color(0.28, 0.32, 0.4),
+		"pressed": COL_ACTIVE if chosen else Color(0.13, 0.42, 0.85),
+	}
+	for st: String in fills:
 		var sb: StyleBoxFlat = StyleBoxFlat.new()
-		sb.bg_color = COL_ACTIVE if chosen else [Color(0.2, 0.22, 0.27), Color(0.28, 0.32, 0.4), Color(0.13, 0.42, 0.85)][["normal", "hover", "pressed"].find(st)]
+		sb.bg_color = fills[st]
 		sb.set_border_width_all(2)
 		sb.border_color = Color(0.55, 0.6, 0.7)
 		sb.set_corner_radius_all(4)

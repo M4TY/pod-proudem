@@ -105,3 +105,47 @@ func test_tripped_rcbo_shows_off() -> void:
 	dc.probe(s + "/PE")
 	assert_true(bool(dc.reading["pass"]), str(dc.reading))
 	assert_true(not bool(ctl.device_state(rb)["closed"]), "RCBO reads as tripped (VYP)")
+
+
+func test_loop_after_rcd_after_reclose_is_loop_result() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var k1: String = (setup[1] as Dictionary)["k1"]
+	var dc: DetailController = _dc(ctl, k1, DetailController.RevisionTest.LOOP)
+	dc.probe(k1 + "/L")
+	dc.probe(k1 + "/PE")
+	var loop_text: String = str(dc.reading["text"])
+	dc.set_revision_test(DetailController.RevisionTest.RCD)
+	dc.probe(k1 + "/L")
+	dc.probe(k1 + "/PE")
+	assert_eq(_rcd_trips(ctl), 1)
+	ctl.toggle_din("fi1")
+	ctl.tick(0.1)
+	dc.set_revision_test(DetailController.RevisionTest.LOOP)
+	dc.probe(k1 + "/L")
+	dc.probe(k1 + "/PE")
+	assert_true(str(dc.reading["text"]).contains("Ω"), str(dc.reading))
+	assert_eq(str(dc.reading["text"]), loop_text)
+	assert_true(str(dc.reading["verdict"]).contains("Zs"), str(dc.reading))
+
+
+func test_rcd_reruns_on_new_click_pair_not_on_mode_switch() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var k1: String = (setup[1] as Dictionary)["k1"]
+	var dc: DetailController = _dc(ctl, k1, DetailController.RevisionTest.RCD)
+	dc.probe(k1 + "/L")
+	dc.probe(k1 + "/PE")
+	assert_eq(_rcd_trips(ctl), 1)
+	ctl.toggle_din("fi1")
+	ctl.tick(0.1)
+	dc.probe(k1 + "/L")
+	assert_true(dc.reading.is_empty(), "third click clears the old reading")
+	dc.probe(k1 + "/PE")
+	assert_eq(_rcd_trips(ctl), 2, "new click pair runs the test again")
+	ctl.toggle_din("fi1")
+	ctl.tick(0.1)
+	dc.set_mode(DetailController.DetailMode.TESTER)
+	dc.set_mode(REV)
+	dc.refresh_reading()
+	assert_eq(_rcd_trips(ctl), 2, "mode switch does not re-run")
