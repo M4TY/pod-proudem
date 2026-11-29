@@ -238,7 +238,9 @@ func add_wago(device_id: String, wago_type: String) -> String:
 	if not devices.has(device_id) or Catalog.wago(wago_type).is_empty():
 		return ""
 	var d: PlacedDevice = devices[device_id]
-	if d.type_id != "junction_box" and d.type_id != "panel":
+	# boxes where conductors are joined: junction box, panel, and the wall boxes of switches,
+	# sockets and lights (PE and N pass through a switch box on a WAGO)
+	if not (d.type_id in ["junction_box", "panel", "socket", "light"] or d.type_id.begins_with("switch")):
 		return ""
 	var wid: String = _next_id("wago:" + device_id, "w")
 	d.wagos.append({"id": wid, "type": wago_type})

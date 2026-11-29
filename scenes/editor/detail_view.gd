@@ -448,7 +448,7 @@ func _build_menu(d: PlacedDevice) -> void:
 		_menu.add_child(HSeparator.new())
 		_typical_button = _menu_button(tr("Vložit typickou sestavu"), func() -> void: dc.insert_typical())
 		_menu_help(tr("Páčka na přístroji = zapnout / vypnout. × = odebrat přístroj. Táhni přístroj = přesunout ho na liště."))
-	elif d.type_id == "junction_box":
+	elif d.type_id in ["junction_box", "socket", "light"] or d.type_id.begins_with("switch"):
 		_menu_label(tr("Přidat svorku:"))
 		_menu_button(tr("Přidat WAGO 3"), func() -> void: dc.add_wago("wago_3"))
 		_menu_button(tr("Přidat WAGO 5"), func() -> void: dc.add_wago("wago_5"))

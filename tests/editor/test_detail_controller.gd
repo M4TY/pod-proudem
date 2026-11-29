@@ -179,7 +179,8 @@ func test_panel_only_operations() -> void:
 	assert_true(ctl.message != "")
 	ctl.message = ""
 	dc.add_wago("wago_3")
-	assert_true(ctl.message != "", "socket has no wagos")
+	assert_eq(ctl.message, "", "a socket box takes a WAGO (PE / N pass-through)")
+	assert_eq((inst.devices[setup[1]] as PlacedDevice).wagos.size(), 1)
 	var pd: DetailController = DetailController.new(ctl, "panel")
 	ctl.message = ""
 	pd.add_din("rcd")
