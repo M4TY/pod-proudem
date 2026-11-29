@@ -34,6 +34,14 @@ var shock_flash: ColorRect
 var _shock_tween: Tween = null
 var _shot_mode: bool = false  # screenshot run: never reads or writes the autosave
 var _dialog: FileDialog
+var _picker: Control  # modal map picker for "Nová"
+const PICKER_BUTTON_H: int = 72
+const PICKER_FONT_SIZE: int = 26
+const MAP_CHOICES: Array = [
+	["Kuchyň + chodba", FloorPlan.PLAN_KITCHEN],
+	["Byt 2+kk", FloorPlan.PLAN_FLAT],
+	["Prázdný pozemek — namaluj si byt", FloorPlan.PLAN_EMPTY],
+]
 
 
 func _ready() -> void:
@@ -68,6 +76,10 @@ func _ready() -> void:
 			_build_diagnose()
 		elif shot_name == "circuit_highlight":
 			_build_circuit_highlight()
+		elif shot_name == "new_dialog":
+			_new()
+		elif shot_name == "flat_2kk":
+			_choose_map(FloorPlan.PLAN_FLAT)
 		_take_screenshot_and_quit(shot_name)
 
 
@@ -142,6 +154,7 @@ func _build_ui() -> void:
 	_dialog.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
 	_dialog.file_selected.connect(_on_file_selected)
 	add_child(_dialog)
+	_build_picker()
 	_refresh()
 
 
@@ -160,7 +173,57 @@ func _notification(what: int) -> void:
 
 
 func _new() -> void:
-	ctl.new_installation()
+	_picker.visible = true
+
+
+func _build_picker() -> void:
+	_picker = Control.new()
+	_picker.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_picker.visible = false
+	add_child(_picker)
+	var dim: ColorRect = ColorRect.new()  # also swallows clicks behind the picker
+	dim.color = Color(0, 0, 0, 0.6)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_picker.add_child(dim)
+	var centre: CenterContainer = CenterContainer.new()
+	centre.set_anchors_preset(Control.PRESET_FULL_RECT)
+	centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_picker.add_child(centre)
+	var panel: PanelContainer = PanelContainer.new()
+	centre.add_child(panel)
+	var margin: MarginContainer = MarginContainer.new()
+	for side: String in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 24)
+	panel.add_child(margin)
+	var box: VBoxContainer = VBoxContainer.new()
+	box.custom_minimum_size = Vector2(640, 0)
+	box.add_theme_constant_override("separation", 14)
+	margin.add_child(box)
+	var title: Label = Label.new()
+	title.text = tr("Nová stavba — vyber mapu")
+	title.add_theme_font_size_override("font_size", 30)
+	box.add_child(title)
+	for choice: Array in MAP_CHOICES:
+		var plan_id: String = choice[1]
+		_picker_button(box, tr(choice[0]), func() -> void: _choose_map(plan_id))
+	_picker_button(box, tr("Zrušit"), func() -> void: _picker.visible = false)
+
+
+func _picker_button(box: VBoxContainer, text: String, on_press: Callable) -> void:
+	var b: Button = Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(0, PICKER_BUTTON_H)
+	b.add_theme_font_size_override("font_size", PICKER_FONT_SIZE)
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(on_press)
+	box.add_child(b)
+
+
+func _choose_map(plan_id: String) -> void:
+	_picker.visible = false
+	ctl.new_installation(plan_id)
+	plan.fit()
+	_refresh()
 
 
 func _open() -> void:
@@ -241,6 +304,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if not k.pressed:
+		return
+	if _picker.visible:
+		if k.keycode == KEY_ESCAPE:
+			_picker.visible = false
+		get_viewport().set_input_as_handled()
 		return
 	if _command_key(k):
 		get_viewport().set_input_as_handled()

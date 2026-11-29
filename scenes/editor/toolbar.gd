@@ -28,7 +28,11 @@ func setup(ctl_: EditorController) -> void:
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 4)
 	scroll.add_child(box)
-	_add(box, tr("Ruka"), EditorTool.Tool.HAND, "", "hand")
+	var first_row: HBoxContainer = HBoxContainer.new()
+	first_row.add_theme_constant_override("separation", 4)
+	box.add_child(first_row)
+	_add(first_row, tr("Ruka"), EditorTool.Tool.HAND, "", "hand", true)
+	_add(first_row, tr("Přesunout"), EditorTool.Tool.MOVE, "", "move", true)
 	_section(box, tr("Prvky"))
 	_add(box, tr("Zásuvka"), EditorTool.Tool.PLACE, "socket", "socket")
 	_add(box, tr("Vypínač ř. 1"), EditorTool.Tool.PLACE, "switch_1", "switch_1")
@@ -92,6 +96,8 @@ func _add(box: BoxContainer, text: String, t: int, type_id: String, icon: String
 	ic.size = Vector2(ICON_W, BUTTON_HEIGHT)
 	ic.draw.connect(func() -> void: _draw_icon(ic, icon))
 	b.add_child(ic)
+	if index < 9 and compact:
+		b.tooltip_text = tr("Klávesa %d") % (index + 1)
 	if index < 9 and not compact:
 		var k: Label = Label.new()
 		k.text = str(index + 1)
@@ -112,6 +118,12 @@ func _draw_icon(ic: Control, icon: String) -> void:
 			# arrow pointer
 			var pts: PackedVector2Array = PackedVector2Array([c + Vector2(-7, -13), c + Vector2(-7, 9), c + Vector2(-1, 4), c + Vector2(4, 13), c + Vector2(8, 11), c + Vector2(3, 2), c + Vector2(10, 1)])
 			ic.draw_colored_polygon(pts, Color.WHITE)
+		"move":
+			# four-way arrow
+			for dir: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+				var side: Vector2 = Vector2(-dir.y, dir.x)
+				ic.draw_line(c, c + dir * 11.0, Color.WHITE, 3.0, true)
+				ic.draw_colored_polygon(PackedVector2Array([c + dir * 13.0, c + dir * 7.0 + side * 4.0, c + dir * 7.0 - side * 4.0]), Color.WHITE)
 		"delete":
 			ic.draw_line(c + Vector2(-10, -10), c + Vector2(10, 10), Color(1.0, 0.35, 0.3), 4.0, true)
 			ic.draw_line(c + Vector2(-10, 10), c + Vector2(10, -10), Color(1.0, 0.35, 0.3), 4.0, true)

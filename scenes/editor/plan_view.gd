@@ -8,6 +8,7 @@ const ZOOM_MIN: float = 0.5
 const ZOOM_MAX: float = 4.0
 const ZOOM_STEP: float = 1.15
 const PAN_GESTURE_SPEED: float = 20.0  # px per trackpad pan-gesture unit
+const FIT_TOP_RESERVE: float = 80.0  # px kept clear above the fitted plan
 const FIT_MARGIN: float = 0.7  # m around the walls when fitting
 const GRID_STEP: float = 0.5  # m
 const MARKER_R: float = 0.15  # m, device marker radius at zoom 1
@@ -103,9 +104,12 @@ func _on_resized() -> void:
 
 ## Fits the whole floor plan into the view.
 func fit() -> void:
+	_user_moved = false
 	var b: Rect2 = _plan_bounds().grow(FIT_MARGIN)
-	zoom = clampf(minf(size.x / (b.size.x * PX_PER_M), size.y / (b.size.y * PX_PER_M)), ZOOM_MIN, ZOOM_MAX)
-	origin = size / 2.0 - b.get_center() * PX_PER_M * zoom
+	# the top strip stays free for the banner and hint labels
+	var area: Vector2 = Vector2(size.x, maxf(size.y - FIT_TOP_RESERVE, 1.0))
+	zoom = clampf(minf(area.x / (b.size.x * PX_PER_M), area.y / (b.size.y * PX_PER_M)), ZOOM_MIN, ZOOM_MAX)
+	origin = Vector2(size.x / 2.0, FIT_TOP_RESERVE + area.y / 2.0) - b.get_center() * PX_PER_M * zoom
 	queue_redraw()
 
 
@@ -125,6 +129,9 @@ func marker_radius() -> float:
 	return maxf(MARKER_R_MIN, MARKER_R * _scale())
 
 
+const EMPTY_PLAN_SIZE: Vector2 = Vector2(10.0, 8.0)
+
+
 func _plan_bounds() -> Rect2:
 	var b: Rect2 = Rect2()
 	var first: bool = true
@@ -135,6 +142,8 @@ func _plan_bounds() -> Rect2:
 				first = false
 			else:
 				b = b.expand(p)
+	if first:
+		return Rect2(Vector2.ZERO, EMPTY_PLAN_SIZE)  # empty plot: show a 10 x 8 m area
 	return b
 
 
@@ -285,8 +294,8 @@ func _draw() -> void:
 	_draw_devices(hov)
 	_draw_place_preview(hov)
 	_draw_legend()
-	_draw_empty_panel_banner()
-	_draw_circuit_label()
+	var top: float = maxf(_draw_empty_panel_banner(), _draw_circuit_label())
+	_draw_panel_hint(top)
 	_draw_cable_tip(hov)
 
 
@@ -446,9 +455,9 @@ func _draw_badge(c: Vector2) -> void:
 
 
 ## Banner at the top while the panel has no DIN devices (nothing can be live yet).
-func _draw_empty_panel_banner() -> void:
+func _draw_empty_panel_banner() -> float:
 	if not (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din.is_empty():
-		return
+		return BANNER_MARGIN
 	var font: Font = get_theme_default_font()
 	var text: String = tr("Rozvodnice je prázdná. Dvojklik na R → Vložit typickou sestavu (nebo přidej přístroje sám).")
 	var width: float = size.x - 2.0 * (BANNER_MARGIN + BANNER_PAD)
@@ -458,12 +467,13 @@ func _draw_empty_panel_banner() -> void:
 	draw_rect(box, COL_BANNER_BORDER, false, 3.0)
 	draw_multiline_string(font, box.position + Vector2(BANNER_PAD, BANNER_PAD + font.get_ascent(BANNER_FONT_SIZE)), text,
 		HORIZONTAL_ALIGNMENT_CENTER, width, BANNER_FONT_SIZE, -1, COL_INK)
+	return box.end.y + BANNER_MARGIN
 
 
 ## "Okruh: <jistič>" tag at the top of the plan while a circuit is highlighted.
-func _draw_circuit_label() -> void:
+func _draw_circuit_label() -> float:
 	if ctl.highlight().is_empty():
-		return
+		return BANNER_MARGIN
 	var font: Font = get_theme_default_font()
 	var text: String = tr("Okruh: %s") % CircuitBuilder.display_name(ctl.inst, ctl.highlight_breaker)
 	var ts: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, CIRCUIT_LABEL_SIZE)
@@ -471,6 +481,22 @@ func _draw_circuit_label() -> void:
 	draw_rect(box, COL_CIRCUIT_BG)
 	draw_string(font, box.position + Vector2(BANNER_PAD, BANNER_PAD * 0.5 + font.get_ascent(CIRCUIT_LABEL_SIZE)), text,
 		HORIZONTAL_ALIGNMENT_LEFT, -1, CIRCUIT_LABEL_SIZE, Color.WHITE)
+	return box.end.y + BANNER_MARGIN
+
+
+## Hint under the other top labels: the panel stands off any wall (empty plot).
+func _draw_panel_hint(top: float) -> void:
+	if not ctl.panel_off_wall():
+		return
+	var font: Font = get_theme_default_font()
+	var text: String = tr("Rozvodnice není na zdi — namaluj místnost a přesuň ji nástrojem Přesunout.")
+	var width: float = size.x - 2.0 * (BANNER_MARGIN + BANNER_PAD)
+	var ts: Vector2 = font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, width, BANNER_FONT_SIZE)
+	var box: Rect2 = Rect2(Vector2(BANNER_MARGIN, top), Vector2(size.x - 2.0 * BANNER_MARGIN, ts.y + 2.0 * BANNER_PAD))
+	draw_rect(box, COL_BANNER)
+	draw_rect(box, COL_BANNER_BORDER, false, 3.0)
+	draw_multiline_string(font, box.position + Vector2(BANNER_PAD, BANNER_PAD + font.get_ascent(BANNER_FONT_SIZE)), text,
+		HORIZONTAL_ALIGNMENT_CENTER, width, BANNER_FONT_SIZE, -1, COL_INK)
 
 
 func _draw_draft(hov: Dictionary) -> void:
@@ -501,7 +527,7 @@ func _draw_devices(hov: Dictionary) -> void:
 		var st: Dictionary = ctl.device_state(id)
 		var lit: bool = bool(st.get("lit", false))
 		var ring_r: float = r * (1.9 if d.type_id == "panel" else 1.35)
-		if id == ctl.selected:
+		if id == ctl.selected or (ctl.tool == EditorTool.Tool.MOVE and id == ctl.move_from):
 			draw_arc(c, ring_r, 0.0, TAU, 40, COL_SELECT, 4.0, true)
 		elif id == hovered or id == ctl.cable_from:
 			draw_arc(c, ring_r, 0.0, TAU, 40, COL_DELETE if ctl.tool == EditorTool.Tool.DELETE else COL_HOVER, 4.0, true)
@@ -655,14 +681,19 @@ func _text(font: Font, pos: Vector2, text: String, fs: int, col: Color) -> void:
 
 
 func _draw_place_preview(hov: Dictionary) -> void:
-	if ctl.tool != EditorTool.Tool.PLACE or hov.is_empty() or ctl.place_type.is_empty():
+	var type_id: String = ctl.place_type
+	if ctl.tool == EditorTool.Tool.MOVE and ctl.inst.devices.has(ctl.move_from):
+		type_id = (ctl.inst.devices[ctl.move_from] as PlacedDevice).type_id
+	elif ctl.tool != EditorTool.Tool.PLACE:
+		return
+	if hov.is_empty() or type_id.is_empty():
 		return
 	var c: Vector2 = to_screen(hov["point"])
 	var r: float = marker_radius()
 	if hov["ok"]:
-		draw_marker(self, ctl.place_type, c, r, false, 0.55)
+		draw_marker(self, type_id, c, r, false, 0.55)
 	else:
-		draw_marker(self, ctl.place_type, c, r, false, 0.3)
+		draw_marker(self, type_id, c, r, false, 0.3)
 		var k: float = r * 0.8
 		draw_line(c + Vector2(-k, -k), c + Vector2(k, k), COL_BAD, 4.0, true)
 		draw_line(c + Vector2(-k, k), c + Vector2(k, -k), COL_BAD, 4.0, true)
