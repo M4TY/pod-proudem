@@ -5,6 +5,7 @@ signal new_requested
 signal open_requested
 signal save_requested
 signal menu_requested
+signal mute_requested
 
 const BUTTON_HEIGHT: int = 48
 
@@ -12,6 +13,7 @@ var ctl: EditorController
 var _undo_button: Button
 var _redo_button: Button
 var _plan_button: Button
+var _mute_button: Button
 
 
 func setup(ctl_: EditorController) -> void:
@@ -39,6 +41,11 @@ func setup(ctl_: EditorController) -> void:
 	on_style.set_corner_radius_all(4)
 	for st: String in ["pressed", "hover_pressed"]:
 		_plan_button.add_theme_stylebox_override(st, on_style)
+	var gap3: Control = Control.new()
+	gap3.custom_minimum_size = Vector2(16, 0)
+	add_child(gap3)
+	_mute_button = _action("🔊", func() -> void: mute_requested.emit())
+	_mute_button.custom_minimum_size = Vector2(64, BUTTON_HEIGHT)
 	_undo_button.tooltip_text = tr("⌘Z")
 	_redo_button.tooltip_text = tr("⌘⇧Z")
 
@@ -53,7 +60,9 @@ func _action(text: String, on_press: Callable) -> Button:
 	return b
 
 
-func refresh() -> void:
+func refresh(muted: bool = false) -> void:
+	_mute_button.text = "🔇" if muted else "🔊"
+	_mute_button.tooltip_text = tr("Zapnout zvuk") if muted else tr("Vypnout zvuk")
 	_undo_button.disabled = not ctl.can_undo()
 	_redo_button.disabled = not ctl.can_redo()
 	_plan_button.set_pressed_no_signal(ctl.plan_mode)

@@ -218,6 +218,7 @@ func click_point(point_id: String) -> void:
 	var refusal: String = ctl.inst.connect_wire(selected_end, point_id)
 	ctl.message = refusal
 	selected_end = ""
+	ctl.sound("snap" if refusal.is_empty() else "refuse")
 	if refusal.is_empty():
 		_append_message(_shock_note(live_targets))
 
@@ -229,6 +230,8 @@ func click_connected_end(end_id: String) -> void:
 	var shock_note: String = _shock_note(live_targets)
 	ctl.inst.disconnect_wire(end_id)
 	selected_end = ""
+	if was_connected:
+		ctl.sound("unsnap")
 	ctl.message = tr("Odpojeno: %s") % _end_label(end_id, w) if was_connected and w != null else ""
 	_append_message(shock_note)
 
@@ -394,6 +397,8 @@ func press_test(id: String) -> void:
 		return
 	if bool(ctl.device_state(id).get("closed", false)):
 		ctl.toggle_din(id)
+		ctl.sounds.erase("switch")  # a test trip clacks like a real trip, not like the lever
+		ctl.sound("trip")
 		ctl.message = tr("Testovací tlačítko T: chránič vypnul, takže funguje. Zapni ho zase páčkou.")
 	else:
 		ctl.message = tr("Chránič je vypnutý, test nic neudělá. Nejdřív ho zapni.")

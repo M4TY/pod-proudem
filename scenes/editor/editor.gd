@@ -37,6 +37,7 @@ var _shot_mode: bool = false  # screenshot run: never reads or writes the autosa
 var _dialog: FileDialog
 var _picker: Control  # modal map picker for "Nová"
 var menu: MainMenu  # title screen; the simulation stands still while it is open
+var sfx: Sfx
 const PICKER_BUTTON_H: int = 72
 const PICKER_FONT_SIZE: int = 26
 const MAP_CHOICES: Array = [
@@ -48,6 +49,8 @@ const MAP_CHOICES: Array = [
 
 func _ready() -> void:
 	ctl = EditorController.new(Installation.new_default())
+	sfx = Sfx.new()
+	add_child(sfx)
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var shot: int = args.find("--shot")
 	_shot_mode = shot >= 0
@@ -127,6 +130,7 @@ func _build_ui() -> void:
 	top_bar.open_requested.connect(_open)
 	top_bar.save_requested.connect(_save)
 	top_bar.menu_requested.connect(func() -> void: _show_menu(true))
+	top_bar.mute_requested.connect(func() -> void: sfx.set_muted(not sfx.muted))
 	middle = HBoxContainer.new()
 	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	middle.add_theme_constant_override("separation", GAP)
@@ -193,6 +197,9 @@ func _process(delta: float) -> void:
 		ctl.tick(delta)
 	if not _shot_mode:
 		ctl.autosave_tick(delta, EditorController.AUTOSAVE_PATH)
+		for n: String in ctl.sounds:
+			sfx.play(n)
+	ctl.sounds.clear()
 	_refresh()
 
 
@@ -329,7 +336,7 @@ func _refresh() -> void:
 		ctl.clear_shock()
 	detail.refresh()
 	middle.visible = not detail.visible
-	top_bar.refresh()
+	top_bar.refresh(sfx.muted)
 	toolbar.refresh()
 	inspector.refresh()
 	bottom.refresh()

@@ -7,6 +7,7 @@ const Tool: Dictionary = EditorTool.Tool
 const UNDO_LIMIT: int = 100
 const AUTOSAVE_PATH: String = "user://autosave.elektro"
 const AUTOSAVE_BACKUP_PATH: String = "user://autosave.prev.elektro"
+const SOUND_QUEUE_MAX: int = 8  # nothing drains the queue in tests; keep it small
 const AUTOSAVE_DELAY: float = 2.0  # real seconds since the last change before autosaving
 enum CableState { DEAD, LIVE, WARM, OVER }
 
@@ -20,6 +21,7 @@ var plan_mode: bool = false  # floor-plan painting instead of the build tools
 var plan_edit: PlanEditController
 var move_from: String = ""  # device picked up by the MOVE tool, "" = none
 var events: Array[SimEvent] = []
+var sounds: Array[String] = []  # sound names to play; the editor screen drains this every frame
 var message: String = ""
 var last_shock: SimEvent = null  # latest electric shock (null = none); the UI flashes when it is set
 var cable_draft: PackedVector2Array = PackedVector2Array()
@@ -258,6 +260,7 @@ func _click_hand(p: Vector2) -> void:
 		var load_el: Load = sim.circuit.get_element(dev + CircuitBuilder.APPLIANCE_ELEMENT_SUFFIX) as Load
 		if load_el != null:
 			load_el.on = not load_el.on
+			sound("switch")
 
 
 func _click_place(p: Vector2) -> void:
@@ -279,6 +282,7 @@ func _click_place(p: Vector2) -> void:
 		return
 	message = ""
 	selected = id
+	sound("place")
 
 
 func _click_move(p: Vector2) -> void:
@@ -297,6 +301,7 @@ func _click_move(p: Vector2) -> void:
 	if err.is_empty():
 		message = tr("Přesunuto.")
 		move_from = ""
+		sound("place")
 	else:
 		message = err
 
@@ -334,6 +339,7 @@ func _click_cable(p: Vector2) -> void:
 		return
 	message = tr("Kabel položen. Teď zapoj žíly v detailu obou konců (dvojklik na prvek).")
 	selected = cid
+	sound("cable")
 	cancel()
 
 
@@ -391,6 +397,7 @@ func _delete(id: String) -> void:
 	if selected == id:
 		selected = ""
 	message = ""
+	sound("remove")
 
 
 ## Plugs an appliance ("" = unplug) into a socket.
@@ -687,9 +694,23 @@ func clear_shock() -> void:
 ## Appends to the event log, keeping only the newest EVENT_LOG_SIZE.
 func record_events(evs: Array[SimEvent]) -> void:
 	events.append_array(evs)
+	for ev: SimEvent in evs:
+		match ev.type:
+			SimEvent.Type.BREAKER_MAGNETIC_TRIP, SimEvent.Type.BREAKER_THERMAL_TRIP, SimEvent.Type.RCD_TRIP:
+				sound("trip")
+			SimEvent.Type.SHOCK:
+				sound("shock")
+			SimEvent.Type.CABLE_DAMAGED:
+				sound("sizzle")
 	var extra: int = events.size() - SimConstants.EVENT_LOG_SIZE
 	if extra > 0:
 		events = events.slice(extra)
+
+
+## Queues a sound for the editor screen (names: see Sfx).
+func sound(sound_name: String) -> void:
+	if sounds.size() < SOUND_QUEUE_MAX:
+		sounds.append(sound_name)
 
 
 ## Toggles gang `index` of a switch device (switch_5 has gangs 0 and 1).
@@ -699,6 +720,7 @@ func toggle_switch(device_id: String, index: int = 0) -> void:
 	if sw == null or index < 0 or index >= sw.state.size():
 		return
 	sw.toggle(index)
+	sound("switch")
 
 
 func toggle_din(din_id: String) -> void:
@@ -736,6 +758,8 @@ func toggle_din(din_id: String) -> void:
 			b.trip()
 		else:
 			b.reclose()
+	if type != "":
+		sound("switch")
 
 
 # ---- state for drawing ----
