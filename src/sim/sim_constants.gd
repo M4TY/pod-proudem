@@ -12,6 +12,7 @@ const GMIN: float = 1e-9  # S, tiny conductance to ground keeping the matrix non
 const IZ_TABLE: Dictionary = {1.5: 19.5, 2.5: 27.0, 4.0: 36.0, 6.0: 46.0}  # cross-section mm^2 -> max continuous current A
 const BREAKER_MAGNETIC_MULT: float = 5.0  # x In, instantaneous (magnetic) trip threshold multiple, curve B
 const BREAKER_MAGNETIC_MULT_C: float = 10.0  # x In, magnetic trip threshold multiple, curve C
+const BREAKER_MAGNETIC_BY_CURVE: Dictionary = {"B": BREAKER_MAGNETIC_MULT, "C": BREAKER_MAGNETIC_MULT_C}  # curve letter -> multiple
 const BREAKER_THERMAL_K0: float = 1.13  # x In, current multiple below which thermal element never trips
 const BREAKER_THERMAL_H: float = 300.0  # thermal accumulator scale of the breaker (dimensionless heat units)
 const CABLE_THERMAL_H: float = 600.0  # thermal accumulator scale of the cable (dimensionless heat units)

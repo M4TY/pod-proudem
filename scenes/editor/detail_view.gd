@@ -358,7 +358,7 @@ func _menu_breaker_row(label: String, curve: String) -> void:
 	var l: Label = Label.new()
 	l.text = label
 	l.add_theme_font_size_override("font_size", 20)
-	l.custom_minimum_size = Vector2(90, 0)
+	l.custom_minimum_size = Vector2(100, 0)
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(l)
 	for t: String in Catalog.din_types("breaker"):
@@ -367,9 +367,16 @@ func _menu_breaker_row(label: String, curve: String) -> void:
 		var b: Button = Button.new()
 		b.text = Catalog.din_short(t).trim_prefix(curve)
 		b.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(44, BUTTON_HEIGHT)
 		b.focus_mode = Control.FOCUS_NONE
 		b.add_theme_font_size_override("font_size", 20)
+		for st: String in ["normal", "hover", "pressed"]:
+			var sb: StyleBoxFlat = StyleBoxFlat.new()
+			sb.bg_color = [Color(0.2, 0.22, 0.27), Color(0.28, 0.32, 0.4), Color(0.13, 0.42, 0.85)][["normal", "hover", "pressed"].find(st)]
+			sb.set_border_width_all(2)
+			sb.border_color = Color(0.55, 0.6, 0.7)
+			sb.set_corner_radius_all(4)
+			b.add_theme_stylebox_override(st, sb)
 		b.tooltip_text = str(Catalog.din(t)["name"])
 		b.pressed.connect(func() -> void: dc.add_din(t))
 		row.add_child(b)

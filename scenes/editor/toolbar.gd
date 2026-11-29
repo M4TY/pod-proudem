@@ -6,6 +6,12 @@ const BUTTON_HEIGHT: int = 48
 const ICON_W: float = 44.0
 const COL_ACTIVE := Color(0.13, 0.42, 0.85)
 const COL_KEY := Color(1, 1, 1, 0.45)
+# rows of [label, cable type, icon]
+const CABLE_ROWS: Array = [
+	[["3×1,5", "cyky_3x1_5", "cable3"], ["3×2,5", "cyky_3x2_5", "cable3"]],
+	[["3×4", "cyky_3x4", "cable3"], ["3×6", "cyky_3x6", "cable3"]],
+	[["4×1,5", "cyky_4x1_5", "cable4"]],
+]
 const COL_SECTION := Color(0.7, 0.72, 0.76)
 
 var ctl: EditorController
@@ -31,9 +37,9 @@ func setup(ctl_: EditorController) -> void:
 	_add(box, tr("Vypínač ř. 7"), EditorTool.Tool.PLACE, "switch_7", "switch_7")
 	_add(box, tr("Světlo"), EditorTool.Tool.PLACE, "light", "light")
 	_add(box, tr("Krabice"), EditorTool.Tool.PLACE, "junction_box", "junction_box")
-	_section(box, tr("Kabely"))
+	_section(box, tr("Kabely CYKY"))
 	# cables share rows (two per row) so the whole palette fits without scrolling
-	for pair: Array in [[["3×1,5", "cyky_3x1_5", "cable3"], ["3×2,5", "cyky_3x2_5", "cable3"]], [["3×4", "cyky_3x4", "cable3"], ["3×6", "cyky_3x6", "cable3"]], [["4×1,5", "cyky_4x1_5", "cable4"]]]:
+	for pair: Array in CABLE_ROWS:
 		var crow: HBoxContainer = HBoxContainer.new()
 		crow.add_theme_constant_override("separation", 4)
 		box.add_child(crow)
@@ -73,7 +79,7 @@ func _add(box: BoxContainer, text: String, t: int, type_id: String, icon: String
 	for st: String in ["normal", "hover", "pressed", "disabled", "focus"]:
 		var sb: StyleBox = b.get_theme_stylebox(st).duplicate() if st != "disabled" else active
 		if sb is StyleBoxFlat:
-			(sb as StyleBoxFlat).content_margin_left = ICON_W + (0.0 if compact else 10.0)
+			(sb as StyleBoxFlat).content_margin_left = ICON_W + (12.0 if compact else 10.0)
 			if compact:
 				(sb as StyleBoxFlat).content_margin_right = 4.0
 		b.add_theme_stylebox_override(st, sb)
@@ -86,7 +92,7 @@ func _add(box: BoxContainer, text: String, t: int, type_id: String, icon: String
 	ic.size = Vector2(ICON_W, BUTTON_HEIGHT)
 	ic.draw.connect(func() -> void: _draw_icon(ic, icon))
 	b.add_child(ic)
-	if index < 9:
+	if index < 9 and not compact:
 		var k: Label = Label.new()
 		k.text = str(index + 1)
 		k.add_theme_font_size_override("font_size", 16)

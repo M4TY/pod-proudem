@@ -97,7 +97,7 @@ static func din(type_id: String) -> Dictionary:
 static func din_types(kind: String) -> Array[String]:
 	var out: Array[String] = []
 	for t: String in _DIN:
-		if _DIN[t]["kind"] == kind:
+		if _DIN[t].get("kind", "") == kind:
 			out.append(t)
 	return out
 

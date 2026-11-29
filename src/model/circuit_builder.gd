@@ -77,7 +77,7 @@ static func _add_panel(c: Circuit, d: PlacedDevice) -> void:
 					c.connect_terminals(p + t, id + "." + t)
 			"breaker":
 				var spec: Dictionary = Catalog.din(dn["type"])
-				var mult: float = SimConstants.BREAKER_MAGNETIC_MULT_C if spec["curve"] == "C" else SimConstants.BREAKER_MAGNETIC_MULT
+				var mult: float = float(SimConstants.BREAKER_MAGNETIC_BY_CURVE.get(spec["curve"], SimConstants.BREAKER_MAGNETIC_MULT))
 				var b: Breaker = Breaker.new(id, float(spec["rating"]), mult)
 				c.add(b)
 				c.connect_terminals(p + "in", b.id + ".in")
