@@ -561,6 +561,7 @@ func _after_model_replaced(clear_all: bool) -> void:
 	elif not inst.cables.has(clamp_target):
 		clamp_target = ""
 		reading = {}
+	plan_edit.cancel()  # half-drawn room / open rename field belong to the old plan
 	model_epoch += 1
 
 

@@ -242,6 +242,21 @@ func test_add_door_tie_is_stable() -> void:
 	a.add_door(Vector2(2.05, 0.0))
 	b.add_door(Vector2(2.05 + 1e-7, 0.0))
 	assert_eq(a.doors[0], b.doors[0])
+	# the real tie: a click on a grid line (2.0) vs 2.0 minus float noise
+	var c: FloorPlan = FloorPlan.new()
+	c.add_room("A", Rect2(0, 0, 4, 3))
+	var d: FloorPlan = c.duplicate_plan()
+	c.add_door(Vector2(2.0, 0.0))
+	d.add_door(Vector2(2.0 - 1e-7, 0.0))
+	assert_eq(c.doors[0], d.doors[0])
+
+
+func test_snap_to_wall_tie_is_stable() -> void:
+	var plan: FloorPlan = FloorPlan.new()
+	plan.add_room("A", Rect2(0, 0, 4, 3))
+	var s1: Dictionary = plan.snap_to_wall(Vector2(1.25, 0.0))
+	var s2: Dictionary = plan.snap_to_wall(Vector2(1.25 - 1e-7, 0.0))
+	assert_eq(s1["point"], s2["point"])
 
 
 func test_door_refused_when_stub_too_short() -> void:
@@ -252,4 +267,4 @@ func test_door_refused_when_stub_too_short() -> void:
 	var p2: FloorPlan = FloorPlan.new()
 	p2.rooms.append({"name": "A", "rect": Rect2(0.03, 0, 4, 3)})
 	p2.rebuild_walls()
-	assert_true(p2.add_door(Vector2(0.5, 0.0)) != "", "gap 0.5-0.03-0.45 = 0.02 m stub refused")
+	assert_true(p2.add_door(Vector2(0.5, 0.0)) != "", "door centre 0.55 leaves a 0.07 m stub (0.55 - 0.45 - 0.03) at the corner")

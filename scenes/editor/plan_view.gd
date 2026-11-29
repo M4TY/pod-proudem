@@ -142,7 +142,7 @@ func marker_radius() -> float:
 	return maxf(MARKER_R_MIN, MARKER_R * _scale())
 
 
-const EMPTY_PLAN_SIZE: Vector2 = Vector2(10.0, 8.0)
+const EMPTY_PLAN_AREA: Rect2 = Rect2(-1.5, -1.5, 11.5, 9.5)  # m, includes the panel at (-1, -1)
 
 
 func _plan_bounds() -> Rect2:
@@ -156,7 +156,9 @@ func _plan_bounds() -> Rect2:
 			else:
 				b = b.expand(p)
 	if first:
-		return Rect2(Vector2.ZERO, EMPTY_PLAN_SIZE)  # empty plot: show a 10 x 8 m area
+		return EMPTY_PLAN_AREA  # empty plot: a 10 x 8 m area plus the panel
+	if ctl.panel_off_wall():
+		b = b.expand((ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).position)
 	return b
 
 
@@ -469,7 +471,7 @@ func _top_labels_height() -> float:
 	var font: Font = get_theme_default_font()
 	var width: float = size.x - 2.0 * (BANNER_MARGIN + BANNER_PAD)
 	var h: float = BANNER_MARGIN
-	if (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din.is_empty():
+	if _show_empty_banner():
 		h += font.get_multiline_string_size(tr("Rozvodnice je prázdná. Dvojklik na R → Vložit typickou sestavu (nebo přidej přístroje sám)."), HORIZONTAL_ALIGNMENT_CENTER, width, BANNER_FONT_SIZE).y + 2.0 * BANNER_PAD + BANNER_MARGIN
 	if not ctl.highlight().is_empty():
 		var ts: Vector2 = font.get_string_size(_circuit_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, CIRCUIT_LABEL_SIZE)
@@ -485,9 +487,13 @@ func _circuit_text() -> String:
 	return tr("Okruh: %s") % CircuitBuilder.display_name(ctl.inst, ctl.highlight_breaker)
 
 
+func _show_empty_banner() -> bool:
+	return not ctl.plan_mode and (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din.is_empty()
+
+
 ## Banner at the top while the panel has no DIN devices (nothing can be live yet).
 func _draw_empty_panel_banner() -> float:
-	if not (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din.is_empty():
+	if not _show_empty_banner():
 		return BANNER_MARGIN
 	var font: Font = get_theme_default_font()
 	var text: String = tr("Rozvodnice je prázdná. Dvojklik na R → Vložit typickou sestavu (nebo přidej přístroje sám).")

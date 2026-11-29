@@ -58,17 +58,17 @@ func test_door_on_shared_wall() -> void:
 
 func test_erase_prefers_door() -> void:
 	var ctl: EditorController = _ctl()
-	_paint(ctl, Vector2(2, 2), Vector2(5, 5))  # away from the panel standing at (0, 0)
+	_paint(ctl, Vector2(0, 0), Vector2(3, 3))
 	ctl.set_plan_tool(PT["door"])
-	ctl.click(Vector2(3.5, 2.0))
+	ctl.click(Vector2(1.5, 0.0))
 	assert_eq(ctl.inst.plan.doors.size(), 1)
 	ctl.set_plan_tool(PT["erase"])
-	ctl.click(Vector2(3.5, 2.3))  # inside the room, but 0.3 m from the door
+	ctl.click(Vector2(1.5, 0.3))  # inside the room, but 0.3 m from the door
 	assert_eq(ctl.inst.plan.doors.size(), 0)
 	assert_eq(ctl.inst.plan.rooms.size(), 1, "the room stays")
-	ctl.click(Vector2(3.5, 3.5))
+	ctl.click(Vector2(1.5, 1.5))
 	assert_eq(ctl.inst.plan.rooms.size(), 0)
-	ctl.click(Vector2(3.5, 3.5))
+	ctl.click(Vector2(1.5, 1.5))
 	assert_eq(ctl.message, "Tady není co smazat.")
 
 
@@ -90,13 +90,13 @@ func test_rename_room() -> void:
 
 func test_erase_refused_with_device() -> void:
 	var ctl: EditorController = _ctl()
-	_paint(ctl, Vector2(2, 2), Vector2(5, 5))
+	_paint(ctl, Vector2(0, 0), Vector2(3, 3))
 	ctl.set_plan_mode(false)  # build tools are off while painting
-	var id: String = AcceptanceBuilder.new(ctl).place("socket", Vector2(3.0, 2.0))
+	var id: String = AcceptanceBuilder.new(ctl).place("socket", Vector2(1.0, 0.0))
 	ctl.set_plan_mode(true)
 	assert_true(id != "", "socket placed on the wall")
 	ctl.set_plan_tool(PT["erase"])
-	ctl.click(Vector2(3.5, 3.5))
+	ctl.click(Vector2(1.5, 1.5))
 	assert_true(ctl.message.contains(CircuitBuilder.display_name(ctl.inst, id)), ctl.message)
 	assert_eq(ctl.inst.plan.rooms.size(), 1)
 
@@ -108,3 +108,30 @@ func test_plan_mode_blocks_build_tools_and_undo_works() -> void:
 	ctl.set_plan_mode(false)
 	assert_true(not ctl.plan_mode)
 	assert_eq(ctl.inst.plan.rooms.size(), 1)
+
+
+func test_room_names_stay_unique_after_delete() -> void:
+	var ctl: EditorController = _ctl()
+	_paint(ctl, Vector2(0, 0), Vector2(3, 3))
+	_paint(ctl, Vector2(3, 0), Vector2(6, 3))
+	ctl.set_plan_tool(PT["erase"])
+	ctl.click(Vector2(1.5, 1.5))  # removes "Místnost 1"
+	_paint(ctl, Vector2(0, 5), Vector2(3, 8))
+	assert_eq(ctl.inst.plan.rooms[1]["name"], "Místnost 1")
+	assert_eq(ctl.inst.plan.rooms[0]["name"], "Místnost 2")
+
+
+func test_undo_and_new_drop_half_drawn_room() -> void:
+	var ctl: EditorController = _ctl()
+	ctl.set_plan_tool(PT["room"])
+	ctl.click(Vector2(0, 0))
+	assert_true(ctl.plan_edit.has_corner)
+	ctl.new_installation(FloorPlan.PLAN_EMPTY)
+	assert_true(not ctl.plan_edit.has_corner)
+
+
+func test_controller_not_kept_alive_by_plan_edit() -> void:
+	var ctl: EditorController = _ctl()
+	var ref: WeakRef = weakref(ctl)
+	ctl = null
+	assert_true(ref.get_ref() == null, "no reference cycle between EditorController and PlanEditController")

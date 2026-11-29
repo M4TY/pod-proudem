@@ -39,7 +39,7 @@ func setup(ctl_: EditorController) -> void:
 
 
 func refresh() -> void:
-	var key: String = "%s:%d" % [ctl.selected, ctl.inst.revision]
+	var key: String = "%s:%d:%s" % [ctl.selected, ctl.inst.revision, ctl.plan_mode]
 	if key != _built_key:
 		_built_key = key
 		_rebuild()
@@ -49,11 +49,28 @@ func refresh() -> void:
 	_price.text = tr("Cena instalace: %s Kč") % _money(ctl.inst.total_price())
 
 
+func _build_plan_help() -> void:
+	var title: Label = _label(tr("Malování půdorysu"))
+	title.add_theme_font_size_override("font_size", 26)
+	for line: String in [
+		tr("Místnost: klikni na roh a pak na protější roh."),
+		tr("Dveře: klikni na zeď, zeleně lze vložit."),
+		tr("Přejmenovat: klikni do místnosti."),
+		tr("Smazat: klikni na dveře nebo do místnosti."),
+		tr("Hotovo: zpět ke stavbě."),
+	]:
+		var l: Label = _label(line)
+		l.add_theme_color_override("font_color", COL_MUTED)
+
+
 func _rebuild() -> void:
 	for ch: Node in _content.get_children():
 		ch.queue_free()
 	_live.clear()
 	_diag_box = null
+	if ctl.plan_mode:
+		_build_plan_help()
+		return
 	var sel: String = ctl.selected
 	if sel != _diag_for:
 		_diag_for = ""  # results stay only while the same device is selected

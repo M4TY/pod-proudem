@@ -18,7 +18,7 @@ var _counters: Dictionary = {}  # scope -> last issued number
 const PANEL_POSITIONS: Dictionary = {
 	FloorPlan.PLAN_KITCHEN: Vector2(5.5, 4.0),
 	FloorPlan.PLAN_FLAT: Vector2(0.0, 2.8),
-	FloorPlan.PLAN_EMPTY: Vector2(0.0, 0.0),
+	FloorPlan.PLAN_EMPTY: Vector2(-1.0, -1.0),
 }
 
 
@@ -175,7 +175,7 @@ func _edit_plan(edit: Callable) -> String:
 		var still_ok: bool = _on_wall(copy, d.position) if wall else copy.room_at(d.position) != ""
 		if was_ok and not still_ok:
 			var nm: String = tr("Rozvodnice") if id == PANEL_ID else CircuitBuilder.display_name(self, id)
-			return tr("Nejde to — %s by zůstal mimo zeď. Přesuň ho nebo smaž.") % nm
+			return tr("Nejde to — prvek „%s“ by zůstal mimo zeď. Přesuň ho nebo smaž.") % nm
 	plan.assign_from(copy)
 	_touch()
 	return ""

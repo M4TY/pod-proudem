@@ -189,6 +189,20 @@ func _on_room_edge(pt: Vector2) -> bool:
 	return false
 
 
+## Nearest grid line (ties round up, float noise below _TIE_EPS grid steps does not flip them).
+static func grid_round(v: float) -> float:
+	return floorf(v / Catalog.GRID + 0.5 + _TIE_EPS) * Catalog.GRID
+
+
+## Grid line at or below v (same tolerance).
+static func grid_floor(v: float) -> float:
+	return floorf(v / Catalog.GRID + _TIE_EPS) * Catalog.GRID
+
+
+static func grid_snap(p: Vector2) -> Vector2:
+	return Vector2(grid_round(p.x), grid_round(p.y))
+
+
 ## Snaps p to the nearest wall segment (position along it on the grid, clamped).
 func snap_to_wall(p: Vector2, max_dist: float = 0.4) -> Dictionary:
 	var best_d: float = INF
@@ -207,7 +221,7 @@ func snap_to_wall(p: Vector2, max_dist: float = 0.4) -> Dictionary:
 			var a_along: float = a.x if absf(dir.x) > 0.5 else a.y
 			var sign_d: float = dir.x + dir.y
 			var world: float = a_along + sign_d * s
-			var sn: float = clampf(sign_d * (floorf(world / Catalog.GRID + 0.5 + _TIE_EPS) * Catalog.GRID - a_along), 0.0, seg_len)
+			var sn: float = clampf(sign_d * (grid_round(world) - a_along), 0.0, seg_len)
 			var normal: Vector2 = Vector2(-dir.y, dir.x)
 			if (p - (a + dir * s)).dot(normal) < 0.0:
 				normal = -normal
@@ -305,7 +319,7 @@ func add_door(point: Vector2) -> String:
 	if best_span.is_empty() or best_d > 0.4:
 		return tr("Dveře musí být na zdi.")
 	# centre on an odd multiple of half a grid step, so both edges of the opening lie on the grid
-	var along_s: float = (floorf(best_along / Catalog.GRID + _TIE_EPS) + 0.5) * Catalog.GRID
+	var along_s: float = grid_floor(best_along) + Catalog.GRID / 2.0
 	var lo: float = best_span["lo"]
 	var hi: float = best_span["hi"]
 	if along_s - lo < DOOR_WIDTH / 2.0 - _EPS or hi - along_s < DOOR_WIDTH / 2.0 - _EPS:
