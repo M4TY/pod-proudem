@@ -18,6 +18,13 @@ const ROOM_LABEL_SIZE: int = 26
 const HAND_CLICK_DELAY_MS: int = 250  # Ruka on a switch/socket waits this long for a double-click
 const DOUBLE_CLICK_SLOP: float = 8.0  # px, second press this close counts as the same spot
 
+const COL_PAINT_OK := Color(0.1, 0.65, 0.25)
+const COL_PAINT_BAD := Color(0.9, 0.15, 0.1)
+const COL_PAINT_HINT := Color(0.85, 0.93, 0.88)
+const DIM_LABEL_SIZE: int = 26
+const ERASE_DOOR_PX: float = 24.0
+const RENAME_W: float = 260.0
+const RENAME_H: float = 48.0
 const COL_BG := Color(0.74, 0.76, 0.79)
 const COL_ROOM := Color(0.96, 0.95, 0.92)
 const COL_GRID := Color(0.0, 0.0, 0.0, 0.07)
@@ -77,6 +84,8 @@ var _last_press: Vector2 = Vector2(-1000, -1000)  # screen position of the last 
 var _legend_rect: Rect2 = Rect2()
 var _meter: MeterDisplay
 var _reading_age: float = 0.0
+var _rename_edit: LineEdit
+var _rename_shown: int = -1
 
 
 func setup(ctl_: EditorController) -> void:
@@ -90,6 +99,13 @@ func setup(ctl_: EditorController) -> void:
 	_meter = MeterDisplay.new()
 	_meter.visible = false
 	add_child(_meter)
+	_rename_edit = LineEdit.new()
+	_rename_edit.visible = false
+	_rename_edit.size = Vector2(RENAME_W, RENAME_H)
+	_rename_edit.max_length = 40
+	_rename_edit.text_submitted.connect(_on_rename_submitted)
+	_rename_edit.gui_input.connect(_on_rename_gui_input)
+	add_child(_rename_edit)
 
 
 ## Keeps the plan fitted to the view until the player zooms or pans.
@@ -233,6 +249,7 @@ func _process(delta: float) -> void:
 		_reading_age = 0.0
 		ctl.refresh_clamp()
 	refresh_meter()
+	_sync_rename_edit()
 
 
 ## Clamp meter display, bottom-left of the plan next to the cable legend (only with the Kleště tool).
@@ -282,6 +299,8 @@ func _draw() -> void:
 	if ctl == null:
 		return
 	draw_rect(Rect2(Vector2.ZERO, size), COL_BG)
+	if ctl.plan_mode:
+		_draw_paint_grid()
 	_draw_rooms()
 	_draw_walls()
 	_draw_doors()
@@ -290,9 +309,13 @@ func _draw() -> void:
 	_draw_draft(hov)
 	_draw_devices(hov)
 	_draw_place_preview(hov)
+	if ctl.plan_mode:
+		_draw_paint_preview()
 	_draw_legend()
 	var top: float = maxf(_draw_empty_panel_banner(), _draw_circuit_label())
-	_draw_panel_hint(top)
+	top = _draw_panel_hint(top)
+	if ctl.plan_mode:
+		_draw_hint_box(_plan_hint_text(), top, COL_PAINT_HINT, COL_PAINT_OK)
 	_draw_cable_tip(hov)
 
 
@@ -357,12 +380,9 @@ func _door_shapes() -> Array[Dictionary]:
 	var plan: FloorPlan = ctl.inst.plan
 	var out: Array[Dictionary] = []
 	for c: Vector2 in plan.doors:
-		var horizontal: bool = false
-		for room: Dictionary in plan.rooms:
-			var r: Rect2 = room["rect"]
-			if c.x >= r.position.x - 0.01 and c.x <= r.end.x + 0.01 and (absf(c.y - r.position.y) < 0.01 or absf(c.y - r.end.y) < 0.01):
-				horizontal = true
-		var axis: Vector2 = Vector2.RIGHT if horizontal else Vector2.DOWN
+		var axis: Vector2 = plan.wall_axis_at(c)
+		if axis == Vector2.ZERO:
+			axis = Vector2.RIGHT
 		var n: Vector2 = Vector2(-axis.y, axis.x)
 		if plan.room_at(c + n * 0.3) == "":
 			n = -n
@@ -443,16 +463,26 @@ func _draw_badge(c: Vector2) -> void:
 	draw_string(font, c + Vector2(-tw.x / 2.0, BADGE_FONT_SIZE * 0.36), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, BADGE_FONT_SIZE, COL_MARKER)
 
 
-## Height of the label boxes stacked at the top of the plan (banner, circuit tag, panel hint).
+## Height of the label boxes stacked at the top of the plan: the banner and the circuit tag
+## share the first row, then the panel hint and the painting hint follow.
 func _top_labels_height() -> float:
 	var font: Font = get_theme_default_font()
 	var width: float = size.x - 2.0 * (BANNER_MARGIN + BANNER_PAD)
 	var h: float = BANNER_MARGIN
 	if (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din.is_empty():
 		h += font.get_multiline_string_size(tr("Rozvodnice je prázdná. Dvojklik na R → Vložit typickou sestavu (nebo přidej přístroje sám)."), HORIZONTAL_ALIGNMENT_CENTER, width, BANNER_FONT_SIZE).y + 2.0 * BANNER_PAD + BANNER_MARGIN
+	if not ctl.highlight().is_empty():
+		var ts: Vector2 = font.get_string_size(_circuit_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, CIRCUIT_LABEL_SIZE)
+		h = maxf(h, BANNER_MARGIN + ts.y + BANNER_PAD + BANNER_MARGIN)
 	if ctl.panel_off_wall():
 		h += font.get_multiline_string_size(tr("Rozvodnice není na zdi — namaluj místnost a přesuň ji nástrojem Přesunout."), HORIZONTAL_ALIGNMENT_CENTER, width, BANNER_FONT_SIZE).y + 2.0 * BANNER_PAD + BANNER_MARGIN
+	if ctl.plan_mode:
+		h += font.get_multiline_string_size(_plan_hint_text(), HORIZONTAL_ALIGNMENT_CENTER, width, BANNER_FONT_SIZE).y + 2.0 * BANNER_PAD + BANNER_MARGIN
 	return h
+
+
+func _circuit_text() -> String:
+	return tr("Okruh: %s") % CircuitBuilder.display_name(ctl.inst, ctl.highlight_breaker)
 
 
 ## Banner at the top while the panel has no DIN devices (nothing can be live yet).
@@ -476,7 +506,7 @@ func _draw_circuit_label() -> float:
 	if ctl.highlight().is_empty():
 		return BANNER_MARGIN
 	var font: Font = get_theme_default_font()
-	var text: String = tr("Okruh: %s") % CircuitBuilder.display_name(ctl.inst, ctl.highlight_breaker)
+	var text: String = _circuit_text()
 	var ts: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, CIRCUIT_LABEL_SIZE)
 	var box: Rect2 = Rect2(Vector2(size.x / 2.0 - ts.x / 2.0 - BANNER_PAD, BANNER_MARGIN), ts + Vector2(2.0, 1.0) * BANNER_PAD)
 	draw_rect(box, COL_CIRCUIT_BG)
@@ -486,18 +516,130 @@ func _draw_circuit_label() -> float:
 
 
 ## Hint under the other top labels: the panel stands off any wall (empty plot).
-func _draw_panel_hint(top: float) -> void:
+## Returns the y where the next label starts.
+func _draw_panel_hint(top: float) -> float:
 	if not ctl.panel_off_wall():
-		return
+		return top
+	return _draw_hint_box(tr("Rozvodnice není na zdi — namaluj místnost a přesuň ji nástrojem Přesunout."), top, COL_BANNER, COL_BANNER_BORDER)
+
+
+func _draw_hint_box(text: String, top: float, fill: Color, border: Color) -> float:
 	var font: Font = get_theme_default_font()
-	var text: String = tr("Rozvodnice není na zdi — namaluj místnost a přesuň ji nástrojem Přesunout.")
 	var width: float = size.x - 2.0 * (BANNER_MARGIN + BANNER_PAD)
 	var ts: Vector2 = font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, width, BANNER_FONT_SIZE)
 	var box: Rect2 = Rect2(Vector2(BANNER_MARGIN, top), Vector2(size.x - 2.0 * BANNER_MARGIN, ts.y + 2.0 * BANNER_PAD))
-	draw_rect(box, COL_BANNER)
-	draw_rect(box, COL_BANNER_BORDER, false, 3.0)
+	draw_rect(box, fill)
+	draw_rect(box, border, false, 3.0)
 	draw_multiline_string(font, box.position + Vector2(BANNER_PAD, BANNER_PAD + font.get_ascent(BANNER_FONT_SIZE)), text,
 		HORIZONTAL_ALIGNMENT_CENTER, width, BANNER_FONT_SIZE, -1, COL_INK)
+	return box.end.y + BANNER_MARGIN
+
+
+func _plan_hint_text() -> String:
+	var pe: PlanEditController = ctl.plan_edit
+	match pe.tool:
+		PlanEditController.PlanTool.ROOM:
+			return tr("Teď klikni na protější roh. Pravé tlačítko nebo Esc zruší.") if pe.has_corner \
+				else tr("Klikni na jeden roh místnosti, pak na protější.")
+		PlanEditController.PlanTool.DOOR:
+			return tr("Klikni na zeď, kam mají přijít dveře (zeleně = lze vložit).")
+		PlanEditController.PlanTool.RENAME:
+			return tr("Klikni do místnosti a napiš nový název. Enter potvrdí, Esc zruší.")
+	return tr("Klikni na dveře nebo do místnosti, kterou chceš smazat.")
+
+
+# ---- floor-plan painting ----
+
+func _draw_paint_grid() -> void:
+	var tl: Vector2 = to_world(Vector2.ZERO)
+	var br: Vector2 = to_world(size)
+	var x: float = ceilf(tl.x / GRID_STEP) * GRID_STEP
+	while x <= br.x:
+		draw_line(to_screen(Vector2(x, tl.y)), to_screen(Vector2(x, br.y)), COL_GRID, 1.0)
+		x += GRID_STEP
+	var y: float = ceilf(tl.y / GRID_STEP) * GRID_STEP
+	while y <= br.y:
+		draw_line(to_screen(Vector2(tl.x, y)), to_screen(Vector2(br.x, y)), COL_GRID, 1.0)
+		y += GRID_STEP
+
+
+## Preview of the painting tool under the mouse: unfinished room with its size, door, erase target.
+func _draw_paint_preview() -> void:
+	if not _mouse_inside:
+		return
+	var w: Vector2 = to_world(_mouse)
+	var pe: PlanEditController = ctl.plan_edit
+	var pv: Dictionary = pe.preview(w)
+	var font: Font = get_theme_default_font()
+	if pe.tool == PlanEditController.PlanTool.ROOM:
+		var snap: Vector2 = to_screen(PlanEditController.snap_point(w))
+		if pv.has("rect"):
+			var rect: Rect2 = pv["rect"]
+			var col: Color = COL_PAINT_OK if pv["ok"] else COL_PAINT_BAD
+			var sr: Rect2 = Rect2(to_screen(rect.position), rect.size * _scale())
+			draw_rect(sr, Color(col, 0.25))
+			draw_rect(sr, col, false, 4.0)
+			var text: String = ("%.1f × %.1f m" % [rect.size.x, rect.size.y]).replace(".", ",")
+			var ts: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, DIM_LABEL_SIZE)
+			var c: Vector2 = sr.get_center()
+			draw_rect(Rect2(c - Vector2(ts.x / 2.0 + 8.0, ts.y / 2.0 + 4.0), ts + Vector2(16.0, 8.0)), COL_INK)
+			draw_string(font, c + Vector2(-ts.x / 2.0, font.get_ascent(DIM_LABEL_SIZE) - ts.y / 2.0), text,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, DIM_LABEL_SIZE, Color.WHITE)
+		draw_circle(snap, 7.0, COL_PAINT_OK)
+	elif pe.tool == PlanEditController.PlanTool.DOOR and not pv.is_empty():
+		var col: Color = COL_PAINT_OK if pv["ok"] else COL_PAINT_BAD
+		var at: Vector2 = pv["door"]
+		var axis: Vector2 = ctl.inst.plan.wall_axis_at(at)
+		if axis == Vector2.ZERO:
+			axis = Vector2.RIGHT
+		var half: Vector2 = axis * FloorPlan.DOOR_WIDTH / 2.0
+		draw_line(to_screen(at - half), to_screen(at + half), col, maxf(8.0, FloorPlan.WALL_THICKNESS * _scale() + 4.0), true)
+		draw_circle(to_screen(at), 7.0, Color.WHITE)
+	elif pe.tool == PlanEditController.PlanTool.ERASE and not pv.is_empty():
+		if pv.has("door"):
+			draw_circle(to_screen(pv["door"]), ERASE_DOOR_PX, Color(COL_PAINT_BAD, 0.35))
+			draw_arc(to_screen(pv["door"]), ERASE_DOOR_PX, 0.0, TAU, 24, COL_PAINT_BAD, 4.0, true)
+		else:
+			var rect: Rect2 = pv["room"]
+			var sr: Rect2 = Rect2(to_screen(rect.position), rect.size * _scale())
+			draw_rect(sr, Color(COL_PAINT_BAD, 0.25))
+			draw_rect(sr, COL_PAINT_BAD, false, 4.0)
+	if pe.tool == PlanEditController.PlanTool.RENAME:
+		var idx: int = pe.rename_index if pe.rename_index >= 0 else pe.room_index_at(w)
+		if idx >= 0:
+			var rect: Rect2 = ctl.inst.plan.rooms[idx]["rect"]
+			draw_rect(Rect2(to_screen(rect.position), rect.size * _scale()), COL_PAINT_OK, false, 4.0)
+
+
+## Shows the text field over the room picked with Přejmenovat.
+func _sync_rename_edit() -> void:
+	var idx: int = ctl.plan_edit.rename_index if ctl.plan_mode else -1
+	if idx < 0 or idx >= ctl.inst.plan.rooms.size():
+		if _rename_edit.visible:
+			_rename_edit.visible = false
+			_rename_edit.release_focus()
+		_rename_shown = -1
+		return
+	var rect: Rect2 = ctl.inst.plan.rooms[idx]["rect"]
+	var sr: Rect2 = Rect2(to_screen(rect.position), rect.size * _scale())
+	_rename_edit.position = sr.get_center() - Vector2(RENAME_W / 2.0, RENAME_H / 2.0)
+	if _rename_shown != idx:
+		_rename_shown = idx
+		_rename_edit.text = str(ctl.inst.plan.rooms[idx]["name"])
+		_rename_edit.visible = true
+		_rename_edit.grab_focus()
+		_rename_edit.select_all()
+
+
+func _on_rename_submitted(text: String) -> void:
+	ctl.plan_rename(text)
+	_rename_shown = -1  # reopens (with the old name) if the name was refused
+
+
+func _on_rename_gui_input(event: InputEvent) -> void:
+	if event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
+		ctl.plan_edit.cancel()
+		_rename_edit.accept_event()
 
 
 func _draw_draft(hov: Dictionary) -> void:

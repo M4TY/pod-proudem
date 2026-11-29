@@ -221,3 +221,35 @@ func test_add_door_must_fit_in_wall_span() -> void:
 	assert_eq(plan.doors.size(), 0)
 	assert_eq(plan.add_door(Vector2(0.45, 0)), "", "centre exactly DOOR_WIDTH/2 from the end")
 	assert_eq(plan.doors.size(), 1)
+
+
+func test_door_axis_from_wall_not_other_room_edge() -> void:
+	# vertical wall x=3 between two rooms; a third room's top edge lies at y=1.5 elsewhere
+	var plan: FloorPlan = FloorPlan.new()
+	plan.add_room("A", Rect2(0, 0, 3, 3))
+	plan.add_room("B", Rect2(3, 0, 3, 3))
+	plan.add_room("C", Rect2(6, 1.5, 3, 3))
+	assert_eq(plan.add_door(Vector2(3.0, 1.5)), "")
+	assert_eq(plan.wall_axis_at(plan.doors[0]), Vector2.DOWN)
+	assert_eq(plan.wall_axis_at(Vector2(1.5, 0.0)), Vector2.RIGHT)
+	assert_eq(plan.wall_axis_at(Vector2(1.5, 1.5)), Vector2.ZERO)
+
+
+func test_add_door_tie_is_stable() -> void:
+	var a: FloorPlan = FloorPlan.new()
+	a.add_room("A", Rect2(0, 0, 4, 3))
+	var b: FloorPlan = a.duplicate_plan()
+	a.add_door(Vector2(2.05, 0.0))
+	b.add_door(Vector2(2.05 + 1e-7, 0.0))
+	assert_eq(a.doors[0], b.doors[0])
+
+
+func test_door_refused_when_stub_too_short() -> void:
+	var plan: FloorPlan = FloorPlan.new()
+	plan.rooms.append({"name": "A", "rect": Rect2(0.03, 0, 4, 3)})  # off-grid corner
+	plan.rebuild_walls()
+	assert_true(plan.add_door(Vector2(1.0, 0.0)) == "", "plain door fits")
+	var p2: FloorPlan = FloorPlan.new()
+	p2.rooms.append({"name": "A", "rect": Rect2(0.03, 0, 4, 3)})
+	p2.rebuild_walls()
+	assert_true(p2.add_door(Vector2(0.5, 0.0)) != "", "gap 0.5-0.03-0.45 = 0.02 m stub refused")

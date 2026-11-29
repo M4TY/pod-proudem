@@ -80,6 +80,8 @@ func _ready() -> void:
 			_new()
 		elif shot_name == "empty_plot":
 			_choose_map(FloorPlan.PLAN_EMPTY)
+		elif shot_name == "plan_paint":
+			_build_plan_paint()
 		elif shot_name == "flat_2kk":
 			_choose_map(FloorPlan.PLAN_FLAT)
 		_take_screenshot_and_quit(shot_name)
@@ -450,6 +452,32 @@ func _demo_wire(cable_id: String, from_points: Dictionary, to_points: Dictionary
 		var err: String = ctl.inst.connect_wire(cable_id + "." + core + "/b", to_points[core])
 		if err != "":
 			push_error("demo wire %s.%s/b: %s" % [cable_id, core, err])
+
+
+## Empty plot in painting mode: two rooms side by side with a door, a third one half drawn.
+func _build_plan_paint() -> void:  # coroutine: waits for the layout
+	ctl.new_installation(FloorPlan.PLAN_EMPTY)
+	ctl.set_plan_mode(true)
+	_refresh()
+	await get_tree().process_frame  # let the layout give the plan its real size
+	await get_tree().process_frame
+	plan.fit()  # fitted to the empty plot (10 x 8 m) so the room being drawn stays in view
+	plan._user_moved = true
+	var pe: PlanEditController = ctl.plan_edit
+	for pair: Array in [[Vector2(0, 0), Vector2(4, 3)], [Vector2(4, 0), Vector2(7, 3)]]:
+		ctl.set_plan_tool(PlanEditController.PlanTool.ROOM)
+		ctl.click(pair[0])
+		ctl.click(pair[1])
+	ctl.set_plan_tool(PlanEditController.PlanTool.DOOR)
+	ctl.click(Vector2(4.0, 1.5))
+	ctl.set_plan_tool(PlanEditController.PlanTool.ROOM)
+	ctl.click(Vector2(0, 3))
+	if pe.message != "" and not pe.has_corner:
+		push_error("plan_paint: " + pe.message)
+	ctl.tick(DEMO_TICK_DT)
+	_refresh()
+	plan._mouse = plan.to_screen(Vector2(3.2, 7.0))
+	plan._mouse_inside = true
 
 
 ## Junction box with two cables (feed live from B10), WAGO 3 joining both L cores, a spare

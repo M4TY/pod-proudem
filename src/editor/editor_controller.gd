@@ -16,6 +16,8 @@ var tool: int = EditorTool.Tool.HAND
 var place_type: String = ""
 var cable_type: String = ""
 var selected: String = ""
+var plan_mode: bool = false  # floor-plan painting instead of the build tools
+var plan_edit: PlanEditController
 var move_from: String = ""  # device picked up by the MOVE tool, "" = none
 var events: Array[SimEvent] = []
 var message: String = ""
@@ -50,6 +52,7 @@ var backup_path: String = AUTOSAVE_BACKUP_PATH  # where New/Open back up a non-e
 
 func _init(inst_: Installation) -> void:
 	inst = inst_
+	plan_edit = PlanEditController.new(self)
 	sim = Simulator.new(CircuitBuilder.build(inst))
 	_built_revision = inst.revision
 	_snapshot = InstallationIO.to_dict(inst)
@@ -76,6 +79,26 @@ func cancel() -> void:
 	cable_from = ""
 	clamp_target = ""
 	reading = {}
+	plan_edit.cancel()
+
+
+## Switches between building and floor-plan painting; the build tools are reset.
+func set_plan_mode(on: bool) -> void:
+	set_tool(EditorTool.Tool.HAND)
+	plan_mode = on
+	plan_edit.set_tool(PlanEditController.PlanTool.ROOM)
+	selected = ""
+
+
+func set_plan_tool(t: int) -> void:
+	plan_edit.set_tool(t)
+	message = ""
+
+
+## Name typed for the room picked with Přejmenovat.
+func plan_rename(room_name: String) -> void:
+	plan_edit.rename(room_name)
+	message = plan_edit.message
 
 
 func open_detail(device_id: String) -> void:
@@ -136,6 +159,8 @@ func _grid(p: Vector2) -> Vector2:
 # ---- preview and input ----
 
 func hover(p: Vector2) -> Dictionary:
+	if plan_mode:
+		return {"ok": false, "point": p, "kind": ""}
 	match tool:
 		EditorTool.Tool.PLACE:
 			if place_type.is_empty() or place_type == Installation.PANEL_ID:
@@ -177,6 +202,10 @@ func hover(p: Vector2) -> Dictionary:
 
 
 func click(p: Vector2) -> void:
+	if plan_mode:
+		plan_edit.click(p)
+		message = plan_edit.message
+		return
 	match tool:
 		EditorTool.Tool.HAND:
 			_click_hand(p)

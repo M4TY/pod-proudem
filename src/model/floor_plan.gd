@@ -9,6 +9,7 @@ const PLAN_FLAT: String = "flat_2kk"
 const PLAN_EMPTY: String = "empty"
 const MIN_ROOM_SIZE: float = 1.0  # m
 const _EPS: float = 1e-4
+const _TIE_EPS: float = 1e-3  # in grid steps: clicks that differ by float noise round the same way
 
 var walls: Array[PackedVector2Array] = []
 var rooms: Array[Dictionary] = []
@@ -42,7 +43,7 @@ static func flat_2kk() -> FloorPlan:
 	p.rooms.append({"name": String(TranslationServer.translate("Obývák s kuchyní")), "rect": Rect2(2.5, 0, 5.5, 3.5)})
 	p.rooms.append({"name": String(TranslationServer.translate("Koupelna")), "rect": Rect2(0, 3.5, 2.5, 2.5)})
 	p.rooms.append({"name": String(TranslationServer.translate("Ložnice")), "rect": Rect2(2.5, 3.5, 4.0, 3.0)})
-	for d: Vector2 in [Vector2(0, 1.5), Vector2(2.5, 1.75), Vector2(1.25, 3.5), Vector2(4.5, 3.5)]:
+	for d: Vector2 in [Vector2(0, 1.45), Vector2(2.5, 1.75), Vector2(1.25, 3.5), Vector2(4.55, 3.5)]:
 		p.doors.append(d)
 	p.rebuild_walls()
 	return p
@@ -164,6 +165,18 @@ static func from_dict(d: Variant) -> FloorPlan:
 	return p
 
 
+## Direction of the wall the point lies on (Vector2.RIGHT = horizontal, Vector2.DOWN = vertical);
+## Vector2.ZERO when it lies on no wall line. Based on the merged wall spans, not on single rooms.
+func wall_axis_at(pt: Vector2, tol: float = 0.01) -> Vector2:
+	for m: Dictionary in _merged_spans():
+		var horizontal: bool = m["horizontal"]
+		var along: float = pt.x if horizontal else pt.y
+		var across: float = pt.y if horizontal else pt.x
+		if absf(across - float(m["c"])) <= tol and along >= float(m["lo"]) - tol and along <= float(m["hi"]) + tol:
+			return Vector2.RIGHT if horizontal else Vector2.DOWN
+	return Vector2.ZERO
+
+
 func _on_room_edge(pt: Vector2) -> bool:
 	for r: Dictionary in rooms:
 		var rc: Rect2 = r["rect"]
@@ -194,7 +207,7 @@ func snap_to_wall(p: Vector2, max_dist: float = 0.4) -> Dictionary:
 			var a_along: float = a.x if absf(dir.x) > 0.5 else a.y
 			var sign_d: float = dir.x + dir.y
 			var world: float = a_along + sign_d * s
-			var sn: float = clampf(sign_d * (roundf(world / Catalog.GRID) * Catalog.GRID - a_along), 0.0, seg_len)
+			var sn: float = clampf(sign_d * (floorf(world / Catalog.GRID + 0.5 + _TIE_EPS) * Catalog.GRID - a_along), 0.0, seg_len)
 			var normal: Vector2 = Vector2(-dir.y, dir.x)
 			if (p - (a + dir * s)).dot(normal) < 0.0:
 				normal = -normal
@@ -292,11 +305,16 @@ func add_door(point: Vector2) -> String:
 	if best_span.is_empty() or best_d > 0.4:
 		return tr("Dveře musí být na zdi.")
 	# centre on an odd multiple of half a grid step, so both edges of the opening lie on the grid
-	var along_s: float = (roundf(best_along / Catalog.GRID - 0.5) + 0.5) * Catalog.GRID
+	var along_s: float = (floorf(best_along / Catalog.GRID + _TIE_EPS) + 0.5) * Catalog.GRID
 	var lo: float = best_span["lo"]
 	var hi: float = best_span["hi"]
 	if along_s - lo < DOOR_WIDTH / 2.0 - _EPS or hi - along_s < DOOR_WIDTH / 2.0 - _EPS:
 		return tr("Dveře se sem nevejdou — zeď je krátká nebo jsou u rohu.")
+	var stub_lo: float = along_s - DOOR_WIDTH / 2.0 - lo
+	var stub_hi: float = hi - (along_s + DOOR_WIDTH / 2.0)
+	for stub: float in [stub_lo, stub_hi]:
+		if stub > _EPS and stub < Catalog.GRID - _EPS:
+			return tr("Mezi dveřmi a koncem zdi by zbyl úzký kousek zdi (méně než 10 cm).")
 	var horizontal_s: bool = best_span["horizontal"]
 	var c: float = best_span["c"]
 	var centre: Vector2 = Vector2(along_s, c) if horizontal_s else Vector2(c, along_s)
@@ -305,6 +323,9 @@ func add_door(point: Vector2) -> String:
 		var d_along: float = d.x if horizontal_s else d.y
 		if same_line and absf(d_along - along_s) < DOOR_WIDTH - _EPS:
 			return tr("Dveře by se překrývaly s jinými dveřmi.")
+		var between: float = absf(d_along - along_s) - DOOR_WIDTH
+		if same_line and between > _EPS and between < Catalog.GRID - _EPS:
+			return tr("Mezi dveřmi by zbyl úzký kousek zdi (méně než 10 cm).")
 	doors.append(centre)
 	rebuild_walls()
 	return ""

@@ -16,12 +16,16 @@ const COL_SECTION := Color(0.7, 0.72, 0.76)
 
 var ctl: EditorController
 var _entries: Array[Dictionary] = []  # {tool, type, button}
+var _scroll: ScrollContainer
+var _plan_box: VBoxContainer  # palette shown instead while painting the floor plan
+var _plan_buttons: Array[Button] = []
 
 
 func setup(ctl_: EditorController) -> void:
 	ctl = ctl_
 	custom_minimum_size = Vector2(250, 0)
 	var scroll: ScrollContainer = ScrollContainer.new()
+	_scroll = scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)
 	var box: VBoxContainer = VBoxContainer.new()
@@ -56,6 +60,33 @@ func setup(ctl_: EditorController) -> void:
 	box.add_child(row)
 	_add(row, tr("Kleště"), EditorTool.Tool.CLAMP, "", "clamp", true)
 	_add(row, tr("Smazat"), EditorTool.Tool.DELETE, "", "delete", true)
+	_build_plan_box()
+
+
+func _build_plan_box() -> void:
+	_plan_box = VBoxContainer.new()
+	_plan_box.add_theme_constant_override("separation", 4)
+	_plan_box.visible = false
+	add_child(_plan_box)
+	_section(_plan_box, tr("Půdorys"))
+	var P: Dictionary = PlanEditController.PlanTool
+	for e: Array in [[tr("Místnost"), P.ROOM, "room"], [tr("Dveře"), P.DOOR, "door"],
+			[tr("Přejmenovat"), P.RENAME, "rename"], [tr("Smazat"), P.ERASE, "delete"]]:
+		var t: int = e[1]
+		var b: Button = _make_button(e[0], e[2], false)
+		b.pressed.connect(func() -> void: select_plan_tool(t))
+		_plan_box.add_child(b)
+		_plan_buttons.append(b)
+	_plan_box.add_child(HSeparator.new())
+	var done: Button = _make_button(tr("Hotovo"), "done", false)
+	done.pressed.connect(func() -> void: ctl.set_plan_mode(false))
+	_plan_box.add_child(done)
+
+
+func select_plan_tool(t: int) -> void:
+	if t >= 0 and t < _plan_buttons.size():
+		ctl.set_plan_tool(t)
+		refresh()
 
 
 func _section(box: VBoxContainer, text: String) -> void:
@@ -67,6 +98,25 @@ func _section(box: VBoxContainer, text: String) -> void:
 
 ## compact: half-width button sharing a row (smaller icon gap and font).
 func _add(box: BoxContainer, text: String, t: int, type_id: String, icon: String, compact: bool = false) -> void:
+	var b: Button = _make_button(text, icon, compact)
+	var index: int = _entries.size()
+	b.pressed.connect(func() -> void: select(index))
+	if index < 9 and compact:
+		b.tooltip_text = tr("Klávesa %d") % (index + 1)
+	if index < 9 and not compact:
+		var k: Label = Label.new()
+		k.text = str(index + 1)
+		k.add_theme_font_size_override("font_size", 16)
+		k.add_theme_color_override("font_color", COL_KEY)
+		k.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 10)
+		k.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(k)
+		b.tooltip_text = tr("Klávesa %d") % (index + 1)
+	box.add_child(b)
+	_entries.append({"tool": t, "type": type_id, "button": b})
+
+
+func _make_button(text: String, icon: String, compact: bool) -> Button:
 	var b: Button = Button.new()
 	b.text = text
 	if compact:
@@ -88,27 +138,13 @@ func _add(box: BoxContainer, text: String, t: int, type_id: String, icon: String
 				(sb as StyleBoxFlat).content_margin_right = 4.0
 		b.add_theme_stylebox_override(st, sb)
 	b.add_theme_color_override("font_disabled_color", Color.WHITE)
-	var index: int = _entries.size()
-	b.pressed.connect(func() -> void: select(index))
 	var ic: Control = Control.new()
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ic.position = Vector2(6, 0)
 	ic.size = Vector2(ICON_W, BUTTON_HEIGHT)
 	ic.draw.connect(func() -> void: _draw_icon(ic, icon))
 	b.add_child(ic)
-	if index < 9 and compact:
-		b.tooltip_text = tr("Klávesa %d") % (index + 1)
-	if index < 9 and not compact:
-		var k: Label = Label.new()
-		k.text = str(index + 1)
-		k.add_theme_font_size_override("font_size", 16)
-		k.add_theme_color_override("font_color", COL_KEY)
-		k.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 10)
-		k.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(k)
-		b.tooltip_text = tr("Klávesa %d") % (index + 1)
-	box.add_child(b)
-	_entries.append({"tool": t, "type": type_id, "button": b})
+	return b
 
 
 func _draw_icon(ic: Control, icon: String) -> void:
@@ -124,6 +160,17 @@ func _draw_icon(ic: Control, icon: String) -> void:
 				var side: Vector2 = Vector2(-dir.y, dir.x)
 				ic.draw_line(c, c + dir * 11.0, Color.WHITE, 3.0, true)
 				ic.draw_colored_polygon(PackedVector2Array([c + dir * 13.0, c + dir * 7.0 + side * 4.0, c + dir * 7.0 - side * 4.0]), Color.WHITE)
+		"room":
+			ic.draw_rect(Rect2(c - Vector2(12, 9), Vector2(24, 18)), Color.WHITE, false, 3.0)
+		"door":
+			ic.draw_line(c + Vector2(-12, 10), c + Vector2(12, 10), Color.WHITE, 3.0)
+			ic.draw_line(c + Vector2(-12, 10), c + Vector2(-12, -10), Color.WHITE, 3.0)
+			ic.draw_arc(c + Vector2(-12, 10), 20.0, deg_to_rad(-90), 0.0, 12, Color.WHITE, 2.0, true)
+		"rename":
+			ic.draw_line(c + Vector2(-10, 10), c + Vector2(8, -8), Color.WHITE, 4.0, true)
+			ic.draw_line(c + Vector2(-12, 12), c + Vector2(-9, 9), Color(1.0, 0.82, 0.1), 4.0, true)
+		"done":
+			ic.draw_polyline(PackedVector2Array([c + Vector2(-10, 0), c + Vector2(-3, 8), c + Vector2(11, -9)]), Color(0.4, 0.9, 0.4), 4.0, true)
 		"delete":
 			ic.draw_line(c + Vector2(-10, -10), c + Vector2(10, 10), Color(1.0, 0.35, 0.3), 4.0, true)
 			ic.draw_line(c + Vector2(-10, 10), c + Vector2(10, -10), Color(1.0, 0.35, 0.3), 4.0, true)
@@ -150,6 +197,9 @@ static func draw_clamp_icon(ci: CanvasItem, c: Vector2, k: float) -> void:
 
 
 func select(index: int) -> void:
+	if ctl.plan_mode:
+		select_plan_tool(index)  # number keys pick the painting tools
+		return
 	if index < 0 or index >= _entries.size():
 		return
 	var e: Dictionary = _entries[index]
@@ -158,6 +208,10 @@ func select(index: int) -> void:
 
 
 func refresh() -> void:
+	_scroll.visible = not ctl.plan_mode
+	_plan_box.visible = ctl.plan_mode
+	for i: int in _plan_buttons.size():
+		_plan_buttons[i].disabled = ctl.plan_edit.tool == i
 	for e: Dictionary in _entries:
 		var active: bool = ctl.tool == e["tool"]
 		if active and e["tool"] == EditorTool.Tool.PLACE:

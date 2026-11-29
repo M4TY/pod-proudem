@@ -10,6 +10,7 @@ const BUTTON_HEIGHT: int = 48
 var ctl: EditorController
 var _undo_button: Button
 var _redo_button: Button
+var _plan_button: Button
 
 
 func setup(ctl_: EditorController) -> void:
@@ -23,6 +24,16 @@ func setup(ctl_: EditorController) -> void:
 	add_child(gap)
 	_undo_button = _action(tr("↶ Zpět"), func() -> void: ctl.undo())
 	_redo_button = _action(tr("↷ Znovu"), func() -> void: ctl.redo())
+	var gap2: Control = Control.new()
+	gap2.custom_minimum_size = Vector2(16, 0)
+	add_child(gap2)
+	_plan_button = _action(tr("✏ Půdorys"), func() -> void: ctl.set_plan_mode(not ctl.plan_mode))
+	_plan_button.toggle_mode = true
+	var on_style: StyleBoxFlat = StyleBoxFlat.new()
+	on_style.bg_color = Color(0.13, 0.42, 0.85)
+	on_style.set_corner_radius_all(4)
+	for st: String in ["pressed", "hover_pressed"]:
+		_plan_button.add_theme_stylebox_override(st, on_style)
 	_undo_button.tooltip_text = tr("⌘Z")
 	_redo_button.tooltip_text = tr("⌘⇧Z")
 
@@ -40,3 +51,4 @@ func _action(text: String, on_press: Callable) -> Button:
 func refresh() -> void:
 	_undo_button.disabled = not ctl.can_undo()
 	_redo_button.disabled = not ctl.can_redo()
+	_plan_button.set_pressed_no_signal(ctl.plan_mode)
