@@ -75,6 +75,17 @@ static func _add_panel(c: Circuit, d: PlacedDevice) -> void:
 				c.add(rcd)
 				for t: String in Catalog.din("rcd")["terminals"]:
 					c.connect_terminals(p + t, id + "." + t)
+			"rcbo":
+				var rspec: Dictionary = Catalog.din(dn["type"])
+				var rb: Rcd = Rcd.new(id, 40.0, float(rspec["residual"]))
+				c.add(rb)
+				for t: String in ["L_in", "N_in", "N_out"]:
+					c.connect_terminals(p + t, id + "." + t)
+				var rmult: float = float(SimConstants.BREAKER_MAGNETIC_BY_CURVE.get(rspec["curve"], SimConstants.BREAKER_MAGNETIC_MULT))
+				var rbr: Breaker = Breaker.new(id + ".b", float(rspec["rating"]), rmult)
+				c.add(rbr)
+				c.connect_terminals(id + ".L_out", rbr.id + ".in")
+				c.connect_terminals(p + "L_out", rbr.id + ".out")
 			"breaker":
 				var spec: Dictionary = Catalog.din(dn["type"])
 				var mult: float = float(SimConstants.BREAKER_MAGNETIC_BY_CURVE.get(spec["curve"], SimConstants.BREAKER_MAGNETIC_MULT))
@@ -95,8 +106,8 @@ static func display_name(inst: Installation, sim_id: String) -> String:
 		for dn: Dictionary in panel.din:
 			var did: String = dn["id"]
 			match _kind(dn):
-				"breaker":
-					if sim_id == did:
+				"breaker", "rcbo":
+					if sim_id == did or (_kind(dn) == "rcbo" and sim_id == did + ".b"):
 						var base: String = str(Catalog.din(dn["type"])["name"])
 						var rank: int = _din_rank(panel, dn)
 						return base if rank == 1 else "%s (%d)" % [base, rank]

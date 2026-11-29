@@ -30,6 +30,9 @@ const _DEVICES: Dictionary = {
 const _DIN: Dictionary = {
 	"main_switch": {"name": "Hlavní vypínač 2P 40 A", "terminals": ["L_in", "L_out", "N_in", "N_out"], "price": 250.0, "prefix": "hv", "rating": 40.0, "kind": "main_switch", "modules": 2},
 	"rcd": {"name": "Chránič 2P 40 A/30 mA", "terminals": ["L_in", "L_out", "N_in", "N_out"], "price": 900.0, "prefix": "fi", "rating": 40.0, "kind": "rcd", "modules": 2},
+	"rcbo_b10": {"name": "Chráničojistič B10/30 mA", "terminals": ["L_in", "L_out", "N_in", "N_out"], "price": 1100.0, "prefix": "rb10_", "rating": 10.0, "kind": "rcbo", "modules": 2, "curve": "B", "residual": 0.03},
+	"rcbo_b16": {"name": "Chráničojistič B16/30 mA", "terminals": ["L_in", "L_out", "N_in", "N_out"], "price": 1100.0, "prefix": "rb16_", "rating": 16.0, "kind": "rcbo", "modules": 2, "curve": "B", "residual": 0.03},
+	"rcbo_b20": {"name": "Chráničojistič B20/30 mA", "terminals": ["L_in", "L_out", "N_in", "N_out"], "price": 1100.0, "prefix": "rb20_", "rating": 20.0, "kind": "rcbo", "modules": 2, "curve": "B", "residual": 0.03},
 	"breaker_b6": {"name": "Jistič B6", "terminals": ["in", "out"], "price": 120.0, "prefix": "b6_", "rating": 6.0, "kind": "breaker", "modules": 1, "curve": "B"},
 	"breaker_b10": {"name": "Jistič B10", "terminals": ["in", "out"], "price": 120.0, "prefix": "b10_", "rating": 10.0, "kind": "breaker", "modules": 1, "curve": "B"},
 	"breaker_b13": {"name": "Jistič B13", "terminals": ["in", "out"], "price": 120.0, "prefix": "b13_", "rating": 13.0, "kind": "breaker", "modules": 1, "curve": "B"},
@@ -114,6 +117,8 @@ static func din_short(type_id: String) -> String:
 			return TranslationServer.translate("FI")
 		"breaker":
 			return "%s%d" % [d["curve"], int(d["rating"])]
+		"rcbo":
+			return "%s/%s%d" % [TranslationServer.translate("FI"), d["curve"], int(d["rating"])]
 	return type_id
 
 

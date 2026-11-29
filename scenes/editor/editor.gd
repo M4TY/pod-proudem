@@ -409,6 +409,7 @@ func _build_detail_panel() -> void:
 	detail.refresh()
 	var dc: DetailController = detail.dc
 	dc.insert_typical()
+	dc.add_din("rcbo_b16")
 	var builder: AcceptanceBuilder = AcceptanceBuilder.new(ctl)
 	builder.main_switch(false)  # wiring a live panel would mean a shock
 	_demo_click(dc, c + ".L/a", "panel/b16_1/out")

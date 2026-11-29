@@ -80,12 +80,13 @@ static func breaker_reach(ctl: EditorController, din_id: String) -> Dictionary:
 	var panel: PlacedDevice = ctl.inst.devices[Installation.PANEL_ID]
 	var is_breaker: bool = false
 	for dn: Dictionary in panel.din:
-		if dn["id"] == din_id and String(dn["type"]).begins_with("breaker"):
+		if dn["id"] == din_id and _is_breaker_kind(dn):
 			is_breaker = true
 	if is_breaker:
 		ctl.sync()
 		var reach: Dictionary = {}
-		for node: String in _component(_graph(ctl, false), Installation.PANEL_ID + "/" + din_id + "/out", [BAR_N, BAR_PE]):
+		var out_term: String = "/L_out" if _din_kind(ctl, din_id) == "rcbo" else "/out"
+		for node: String in _component(_graph(ctl, false), Installation.PANEL_ID + "/" + din_id + out_term, [BAR_N, BAR_PE]):
 			reach[node] = true
 			var dev: String = _node_device(ctl.inst, node)
 			if dev != Installation.PANEL_ID and not devices.has(dev):
@@ -98,11 +99,22 @@ static func breaker_reach(ctl: EditorController, din_id: String) -> Dictionary:
 	return {"devices": devices, "cables": cables}
 
 
+static func _is_breaker_kind(dn: Dictionary) -> bool:
+	return str(Catalog.din(dn["type"]).get("kind", "")) in ["breaker", "rcbo"]
+
+
+static func _din_kind(ctl: EditorController, din_id: String) -> String:
+	for dn: Dictionary in (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+		if dn["id"] == din_id:
+			return str(Catalog.din(dn["type"]).get("kind", ""))
+	return ""
+
+
 ## Breakers (DIN order) whose reach contains the device.
 static func breakers_of(ctl: EditorController, device_id: String) -> Array[String]:
 	var out: Array[String] = []
 	for dn: Dictionary in (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
-		if String(dn["type"]).begins_with("breaker") \
+		if _is_breaker_kind(dn) \
 				and (breaker_reach(ctl, dn["id"])["devices"] as Array).has(device_id):
 			out.append(dn["id"])
 	return out
@@ -146,7 +158,7 @@ static func _wiring(ctl: EditorController, device_id: String) -> Array[String]:
 	var phase: Dictionary = _search(full, SUPPLY_L, l_term, true, [])
 	# N joined to PE downstream of the RCD (PE and the N bar meet only upstream, at the PEN split)
 	var n_on_pe: bool = _search(local, BAR_PE, n_term, false, [BAR_N])["found"]
-	if n_on_pe and phase["found"] and (phase["path"] as Array).any(func(e: Dictionary) -> bool: return e["kind"] == Kind.RCD):
+	if n_on_pe and phase["found"] and (phase["path"] as Array).any(func(e: Dictionary) -> bool: return e["kind"] == Kind.RCD or _din_kind(ctl, str(e["el"])) == "rcbo"):
 		return [_tr("Nulák je spojený s PE — chránič vybaví.")] as Array[String]
 	var series: String = _series(ctl, local, device_id)
 	if not series.is_empty():
@@ -247,7 +259,10 @@ static func _open_sentence(ctl: EditorController, local: Dictionary, device_id: 
 					return _tr("Chránič vybavil kvůli poruše spotřebiče v této zásuvce (průraz na kostru) — odpoj ho.")
 				return _tr("Chránič vybavil — najdi poruchu na okruzích za chráničem, pak ho zapni.")
 			Kind.BREAKER:
-				var out_node: String = Installation.PANEL_ID + "/" + str(e["el"]) + "/out"
+				var is_rcbo: bool = _din_kind(ctl, str(e["el"])) == "rcbo"
+				if is_rcbo and _faulty_appliance(inst, device_id):
+					return _tr("%s vybavil kvůli poruše spotřebiče v této zásuvce (průraz na kostru) — odpoj ho.") % CircuitBuilder.display_name(inst, e["el"])
+				var out_node: String = Installation.PANEL_ID + "/" + str(e["el"]) + ("/L_out" if is_rcbo else "/out")
 				var behind: Array[String] = _component(local, out_node, [], true)
 				if behind.has(BAR_N) or behind.has(BAR_PE):
 					return _tr("%s je vypnutý a za ním je zkrat. Najdi ho, než ho zapneš.") % CircuitBuilder.display_name(inst, e["el"])
@@ -357,7 +372,10 @@ static func _device_name(inst: Installation, device_id: String) -> String:
 
 static func _overload(ctl: EditorController, device_id: String) -> String:
 	var bid: String = _circuit_of(ctl, device_id)
-	var b: Breaker = ctl.sim.circuit.get_element(bid) as Breaker if not bid.is_empty() else null
+	var b: Breaker = null
+	if not bid.is_empty():
+		var is_rcbo: bool = _din_kind(ctl, bid) == "rcbo"
+		b = ctl.sim.circuit.get_element(bid + (".b" if is_rcbo else "")) as Breaker
 	if b == null or b.heat_ratio() <= SimConstants.BREAKER_OVERLOAD_HEAT_RATIO:
 		return ""
 	return _tr("%s je přetížený (teplo %d %%) — uber spotřebiče.") \
@@ -398,6 +416,12 @@ static func _graph(ctl: EditorController, with_din: bool) -> Dictionary:
 				if rcd != null:
 					_edge(g, p + "L_in", p + "L_out", not rcd.closed, did, Kind.RCD)
 					_edge(g, p + "N_in", p + "N_out", not rcd.closed, did, Kind.RCD)
+			"rcbo":
+				var rr: Rcd = circuit.get_element(did) as Rcd
+				var rb: Breaker = circuit.get_element(did + ".b") as Breaker
+				if rr != null and rb != null:
+					_edge(g, p + "L_in", p + "L_out", not (rr.closed and rb.closed), did, Kind.BREAKER)
+					_edge(g, p + "N_in", p + "N_out", not rr.closed, did, Kind.RCD)
 			"breaker":
 				var b: Breaker = circuit.get_element(did) as Breaker
 				if b != null:

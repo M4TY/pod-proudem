@@ -124,6 +124,8 @@ func _din_label(type_id: String) -> String:
 			return tr("Hlavní vypínač")
 		"rcd":
 			return tr("Chránič")
+		"rcbo":
+			return Catalog.din_short(type_id)
 	return Catalog.din_short(type_id)
 
 

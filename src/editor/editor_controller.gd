@@ -575,6 +575,15 @@ func toggle_din(din_id: String) -> void:
 			r.trip()
 		else:
 			r.reclose()
+	elif type == "rcbo":
+		var rr: Rcd = sim.circuit.get_element(din_id) as Rcd
+		var rb: Breaker = sim.circuit.get_element(din_id + ".b") as Breaker
+		if rr.closed and rb.closed:
+			rr.trip()
+			rb.trip()
+		else:
+			rr.reclose()
+			rb.reclose()
 	elif type != "":
 		var b: Breaker = sim.circuit.get_element(din_id) as Breaker
 		if b.closed:
@@ -696,6 +705,10 @@ func device_state(id: String) -> Dictionary:
 		var main_n: SwitchElement = sim.circuit.get_element(id + ".n") as SwitchElement
 		return {"closed": main_l.state[0] and (main_n == null or main_n.state[0]), "current": absf(sol.current(id + ".l:L-1")) if sol != null else 0.0}
 	var el: Element = sim.circuit.get_element(id)
+	var cb: Breaker = sim.circuit.get_element(id + ".b") as Breaker
+	if el is Rcd and cb != null:
+		var rr: Rcd = el as Rcd
+		return {"closed": rr.closed and cb.closed, "current": cb.current, "heat": cb.heat_ratio(), "residual": rr.residual}
 	if el is Breaker:
 		var b: Breaker = el as Breaker
 		return {"closed": b.closed, "current": b.current, "heat": b.heat_ratio()}

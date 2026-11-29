@@ -330,6 +330,7 @@ func _build_menu(d: PlacedDevice) -> void:
 		_menu_button(tr("Chránič"), func() -> void: dc.add_din("rcd"))
 		_menu_breaker_row(tr("Jistič B:"), "B")
 		_menu_breaker_row(tr("Jistič C:"), "C")
+		_menu_rcbo_row(tr("Chráničojistič:"))
 		_menu_label(tr("Přidat propojku:"))
 		_menu_button(tr("Propojka hnědá"), func() -> void: dc.add_jumper(Catalog.COLOR_L))
 		_menu_button(tr("Propojka modrá"), func() -> void: dc.add_jumper(Catalog.COLOR_N))
@@ -353,19 +354,28 @@ func _menu_label(text: String) -> void:
 
 ## Label plus one row of small side-by-side buttons, one per breaker of the given curve.
 func _menu_breaker_row(label: String, curve: String) -> void:
+	_menu_din_row(label, "breaker", curve, 100.0)
+
+
+## Same row for the RCBO ratings (B10, B16, B20).
+func _menu_rcbo_row(label: String) -> void:
+	_menu_din_row(label, "rcbo", "B", 150.0)
+
+
+func _menu_din_row(label: String, kind: String, curve: String, label_w: float) -> void:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 4)
 	var l: Label = Label.new()
 	l.text = label
 	l.add_theme_font_size_override("font_size", 20)
-	l.custom_minimum_size = Vector2(100, 0)
+	l.custom_minimum_size = Vector2(label_w, 0)
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(l)
-	for t: String in Catalog.din_types("breaker"):
+	for t: String in Catalog.din_types(kind):
 		if Catalog.din(t)["curve"] != curve:
 			continue
 		var b: Button = Button.new()
-		b.text = Catalog.din_short(t).trim_prefix(curve)
+		b.text = "%s%d" % [curve, int(Catalog.din(t)["rating"])]
 		b.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)
 		b.custom_minimum_size = Vector2(44, BUTTON_HEIGHT)
 		b.focus_mode = Control.FOCUS_NONE

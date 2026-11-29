@@ -215,7 +215,7 @@ func _build_panel(d: PlacedDevice) -> void:
 		var b: Button = _button("")
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.pressed.connect(func() -> void: ctl.toggle_din(din_id))
-		if String(dn["type"]).begins_with("breaker"):
+		if str(Catalog.din(dn["type"]).get("kind", "")) in ["breaker", "rcbo"]:
 			_circuit_button(din_id)
 		_live.append({"node": b, "fn": func(btn: Button) -> void:
 			var st: Dictionary = ctl.device_state(din_id)
