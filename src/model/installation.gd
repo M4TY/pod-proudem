@@ -37,6 +37,18 @@ func _touch() -> void:
 	revision += 1
 
 
+## Takes over the content of `other` (which must not be used afterwards); keeps id counters monotonic.
+func assign_from(other: Installation) -> void:
+	plan = other.plan
+	devices = other.devices
+	cables = other.cables
+	wires = other.wires
+	connections = other.connections
+	for k: String in other._counters:
+		_counters[k] = maxi(int(_counters.get(k, 0)), int(other._counters[k]))
+	revision = maxi(revision, other.revision) + 1
+
+
 # ---- devices ----
 
 func add_device(type_id: String, pos: Vector2) -> String:
