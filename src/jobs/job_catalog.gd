@@ -32,7 +32,7 @@ static func job(id: String) -> Dictionary:
 			return _make(id, _t("Vypadává jistič"), _t("Paní Svobodová"),
 					_t("Jakmile v kuchyni zapnu rychlovarnou konvici, jistič vypadne. Zásuvky zapojil bratranec a nevím, co udělal špatně. Opravte to, ať konvice vydrží běžet."),
 					FloorPlan.PLAN_KITCHEN, 2700.0, 1500.0, 2,
-					[{"kind": "kettle_runs", "seconds": 300.0}])
+					[_sockets(kitchen, 3), {"kind": "kettle_runs", "seconds": 300.0}])
 		"staircase":
 			return _make(id, _t("Schodišťové světlo"), _t("Pan Černý"),
 					_t("Chodba je dlouhá a tmavá. Světlo chci rozsvítit i zhasnout z obou jejích konců, aby člověk nemusel chodit potmě."),
@@ -42,7 +42,7 @@ static func job(id: String) -> Dictionary:
 			return _make(id, _t("Zásuvka bez ochranného vodiče"), _t("Pan Procházka"),
 					_t("Revizní technik řekl, že jedna zásuvka v kuchyni nemá ochranný vodič. Najděte závadu a zásuvku opravte."),
 					FloorPlan.PLAN_KITCHEN, 2700.0, 1800.0, 2,
-					[{"kind": "pe_ok"}])
+					[_sockets(kitchen, 3), {"kind": "pe_ok"}])
 		"flat":
 			var reqs: Array[Dictionary] = []
 			for room: String in rooms:

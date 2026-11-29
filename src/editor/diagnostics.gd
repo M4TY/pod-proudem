@@ -104,6 +104,21 @@ static func conductor_of(ctl: EditorController, point: String) -> String:
 	return ""
 
 
+## Devices wired to the L or N terminal of `device_id` over conductors, connections and switch
+## contacts (whatever the switch position), never over the N or PE bar or through DIN devices.
+## Includes `device_id` itself. Syncs the simulation.
+static func wired_devices(ctl: EditorController, device_id: String) -> Array[String]:
+	ctl.sync()
+	var g: Dictionary = _graph(ctl, false)
+	var out: Array[String] = []
+	for term: String in ["/L", "/N"]:
+		for node: String in _component(g, device_id + term, [BAR_N, BAR_PE]):
+			var dev: String = _node_device(ctl.inst, node)
+			if not out.has(dev):
+				out.append(dev)
+	return out
+
+
 ## What a breaker feeds, found topologically: the component of its output over every conductor,
 ## connection and switch contact (whatever the switch position), never over the N or PE bar.
 ## {"devices": Array[String] (without the panel), "cables": Array[String]}; empty for a non-breaker.
