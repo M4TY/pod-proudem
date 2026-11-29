@@ -88,3 +88,16 @@ func _appliances(inst: Installation) -> String:
 		if (inst.devices[id] as PlacedDevice).appliance != "":
 			return (inst.devices[id] as PlacedDevice).appliance
 	return ""
+
+
+func test_requirement_text() -> void:
+	assert_eq(JobCatalog.requirement_text({"kind": "light_switched", "room": "Chodba", "switches": 1}), "Světlo v místnosti Chodba ovládané z 1 místa")
+	assert_eq(JobCatalog.requirement_text({"kind": "sockets", "room": "Kuchyň", "min": 2}), "Aspoň 2 zásuvky v místnosti Kuchyň")
+	assert_eq(JobCatalog.requirement_text({"kind": "own_breaker", "room": "Kuchyň", "rating": 16.0}), "Zásuvky v místnosti Kuchyň na vlastním jističi B16")
+	assert_eq(JobCatalog.requirement_text({"kind": "rcd_sockets"}), "Zásuvky za chráničem 30 mA")
+	assert_eq(JobCatalog.requirement_text({"kind": "kettle_runs", "seconds": 300.0}), "Konvice v každé zásuvce v kuchyni vydrží 5 minut")
+	assert_eq(JobCatalog.requirement_text({"kind": "pe_ok"}), "Všechny zásuvky mají funkční ochranný vodič PE")
+	assert_eq(JobCatalog.requirement_text({"kind": "x"}), "")
+	for id: String in JobCatalog.ids():
+		for req: Dictionary in JobCatalog.job(id)["requirements"]:
+			assert_true(JobCatalog.requirement_text(req) != "", id)

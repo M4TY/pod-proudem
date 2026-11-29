@@ -57,6 +57,29 @@ static func job(id: String) -> Dictionary:
 	return {}
 
 
+## One requirement as a short Czech bullet for the job panel ("" for an unknown kind).
+static func requirement_text(req: Dictionary) -> String:
+	var room: String = str(req.get("room", ""))
+	match str(req.get("kind", "")):
+		"light_switched":
+			var n: int = int(req["switches"])
+			return _t("Světlo v místnosti %s ovládané z %d %s") % [room, n, _t("místa") if n < 5 else _t("míst")]
+		"sockets":
+			var m: int = int(req["min"])
+			return _t("Aspoň %d %s v místnosti %s") % [m, _t("zásuvka") if m == 1 else (_t("zásuvky") if m < 5 else _t("zásuvek")), room]
+		"own_breaker":
+			return _t("Zásuvky v místnosti %s na vlastním jističi B%d") % [room, int(req["rating"])]
+		"rcd_sockets":
+			return _t("Zásuvky za chráničem 30 mA")
+		"kettle_runs":
+			var secs: int = int(req["seconds"])
+			var dur: String = _t("%d minut") % (secs / 60) if secs % 60 == 0 and secs >= 300 else _t("%d s") % secs
+			return _t("Konvice v každé zásuvce v kuchyni vydrží %s") % dur
+		"pe_ok":
+			return _t("Všechny zásuvky mají funkční ochranný vodič PE")
+	return ""
+
+
 ## Fresh start installation of a job (repair jobs: the broken prebuilt one). Null when the id is unknown.
 static func start(id: String) -> Installation:
 	match id:

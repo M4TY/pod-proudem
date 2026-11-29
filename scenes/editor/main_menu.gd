@@ -4,6 +4,7 @@ extends Control
 
 signal continue_requested
 signal new_requested
+signal jobs_requested
 signal open_requested
 signal quit_requested
 
@@ -51,6 +52,7 @@ func _init() -> void:
 
 	_continue_button = _button(box, tr("▶  Pokračovat"), continue_requested, true)
 	_button(box, tr("+  Nová stavba"), new_requested)
+	_button(box, tr("🧰  Zakázky"), jobs_requested)
 	_button(box, tr("📂  Otevřít…"), open_requested)
 	_button(box, tr("⏻  Konec"), quit_requested)
 

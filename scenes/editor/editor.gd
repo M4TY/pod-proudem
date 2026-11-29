@@ -9,6 +9,10 @@ const TopBar := preload("res://scenes/editor/top_bar.gd")
 const BottomBar := preload("res://scenes/editor/bottom_bar.gd")
 const DetailView := preload("res://scenes/editor/detail_view.gd")
 const MainMenu := preload("res://scenes/editor/main_menu.gd")
+const JobList := preload("res://scenes/editor/job_list.gd")
+const JobPanel := preload("res://scenes/editor/job_panel.gd")
+const JobResult := preload("res://scenes/editor/job_result.gd")
+const SHOT_PROGRESS_PATH: String = "user://shot_progress.cfg"
 const UI_FONT_SIZE: int = 22
 const GAP: int = 8
 const DEMO_TICKS: int = 5
@@ -38,6 +42,10 @@ var _dialog: FileDialog
 var _picker: Control  # modal map picker for "Nová"
 var menu: MainMenu  # title screen; the simulation stands still while it is open
 var sfx: Sfx
+var progress: JobProgress
+var job_list: JobList
+var job_panel: JobPanel
+var job_result: JobResult
 const PICKER_BUTTON_H: int = 72
 const PICKER_FONT_SIZE: int = 26
 const MAP_CHOICES: Array = [
@@ -55,6 +63,11 @@ func _ready() -> void:
 	var shot: int = args.find("--shot")
 	_shot_mode = shot >= 0
 	var restored: bool = false
+	if _shot_mode:  # screenshots never touch the real progress
+		DirAccess.remove_absolute(SHOT_PROGRESS_PATH)
+		progress = JobProgress.new(SHOT_PROGRESS_PATH)
+	else:
+		progress = JobProgress.new()
 	if not _shot_mode:
 		get_tree().set_auto_accept_quit(false)
 		restored = ctl.restore_autosave(EditorController.AUTOSAVE_PATH)
@@ -105,6 +118,14 @@ func _ready() -> void:
 			_show_menu(true)
 		elif shot_name == "flat_2kk":
 			_choose_map(FloorPlan.PLAN_FLAT)
+		elif shot_name == "job_list":
+			progress.record("hall_light", 3)
+			_show_job_list()
+		elif shot_name == "job_panel":
+			_start_job("kitchen_sockets")
+		elif shot_name == "job_result":
+			_start_job("fix_tripping")
+			_check_job(true)
 		_take_screenshot_and_quit(shot_name)
 
 
@@ -153,9 +174,19 @@ func _build_ui() -> void:
 	plan.setup(ctl)
 	centre.add_child(plan)
 
+	# right column: the job panel (only during a job) above the inspector
+	var right: VBoxContainer = VBoxContainer.new()
+	right.add_theme_constant_override("separation", GAP)
+	middle.add_child(right)
+	job_panel = JobPanel.new()
+	job_panel.setup(ctl)
+	job_panel.check_requested.connect(func() -> void: _check_job(false))
+	job_panel.submit_requested.connect(func() -> void: _check_job(true))
+	right.add_child(job_panel)
 	inspector = Inspector.new()
 	inspector.setup(ctl)
-	middle.add_child(inspector)
+	inspector.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right.add_child(inspector)
 
 	# detail screen replaces tools, plan and inspector; the time/event bar stays visible
 	detail = DetailView.new()
@@ -186,14 +217,24 @@ func _build_ui() -> void:
 	menu.continue_requested.connect(func() -> void: menu.visible = false)
 	menu.new_requested.connect(_new)
 	menu.open_requested.connect(_open)
+	menu.jobs_requested.connect(_show_job_list)
 	menu.quit_requested.connect(_quit)
 	add_child(menu)
+	job_list = JobList.new()
+	job_list.visible = false
+	job_list.job_chosen.connect(_start_job)
+	job_list.back_requested.connect(func() -> void: job_list.visible = false)
+	add_child(job_list)
 	_build_picker()  # after the menu: "Nová stavba" opens the picker on top of it
+	job_result = JobResult.new()
+	job_result.back_requested.connect(func() -> void: job_result.visible = false)
+	job_result.next_requested.connect(_next_job)
+	add_child(job_result)
 	_refresh()
 
 
 func _process(delta: float) -> void:
-	if not menu.visible:
+	if not menu.visible and not job_list.visible:
 		ctl.tick(delta)
 	if not _shot_mode:
 		ctl.autosave_tick(delta, EditorController.AUTOSAVE_PATH)
@@ -223,6 +264,38 @@ func _show_menu(can_continue: bool) -> void:
 		var word: String = tr("prvek") if count == 1 else (tr("prvky") if count <= 4 else tr("prvků"))
 		note = tr("Rozdělaná stavba: %d %s. Ukládá se sama.") % [count, word]
 	menu.open(can_continue, note)
+
+
+func _show_job_list() -> void:
+	job_result.visible = false
+	job_list.open(progress)
+
+
+func _start_job(id: String) -> void:
+	job_list.visible = false
+	job_result.visible = false
+	menu.visible = false
+	ctl.start_job(id)
+	plan.fit()
+	_refresh()
+
+
+## Zkontrolovat (submit = false) or Předat zakázku (submit = true).
+func _check_job(submit: bool) -> void:
+	var res: Dictionary = ctl.submit_job(progress) if submit else ctl.check_job()
+	if res.is_empty():
+		return
+	job_result.show_result(res, submit, true)
+
+
+## The next unlocked job after the current one, else the job list.
+func _next_job() -> void:
+	var ids: Array[String] = JobCatalog.ids()
+	var i: int = ids.find(ctl.job_id)
+	if i >= 0 and i + 1 < ids.size() and progress.unlocked(ids[i + 1]):
+		_start_job(ids[i + 1])
+	else:
+		_show_job_list()
 
 
 func _new() -> void:
@@ -336,6 +409,7 @@ func _refresh() -> void:
 		ctl.clear_shock()
 	detail.refresh()
 	middle.visible = not detail.visible
+	job_panel.refresh()
 	top_bar.refresh(sfx.muted)
 	toolbar.refresh()
 	inspector.refresh()
@@ -361,6 +435,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	# the Space release that the field lets through
 	var focus: Control = get_viewport().gui_get_focus_owner()
 	if focus is LineEdit or focus is TextEdit:
+		return
+	if job_result.visible or job_list.visible:
+		if k.pressed and k.keycode == KEY_ESCAPE:
+			if job_result.visible:
+				job_result.visible = false
+			else:
+				job_list.visible = false
+		get_viewport().set_input_as_handled()
 		return
 	if _picker.visible:
 		if k.pressed and k.keycode == KEY_ESCAPE:
@@ -684,5 +766,6 @@ func _take_screenshot_and_quit(shot_name: String) -> void:
 	await get_tree().create_timer(1.0).timeout
 	var path: String = "user://%s.png" % shot_name
 	get_viewport().get_texture().get_image().save_png(path)
+	DirAccess.remove_absolute(SHOT_PROGRESS_PATH)
 	print("SCREENSHOT ", ProjectSettings.globalize_path(path))
 	get_tree().quit()
