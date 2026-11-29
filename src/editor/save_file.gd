@@ -68,9 +68,14 @@ static func write(path: String, inst: Installation, circuit: Circuit) -> String:
 	if write_err != OK:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
 		return fail
-	if DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(path)) != OK:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
-		return fail
+	var from: String = ProjectSettings.globalize_path(tmp)
+	var to: String = ProjectSettings.globalize_path(path)
+	if DirAccess.rename_absolute(from, to) != OK:
+		# some platforms refuse to rename over an existing file: remove the target and retry
+		DirAccess.remove_absolute(to)
+		if DirAccess.rename_absolute(from, to) != OK:
+			DirAccess.remove_absolute(from)
+			return fail
 	return ""
 
 

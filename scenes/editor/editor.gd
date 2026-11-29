@@ -5,6 +5,7 @@ extends Control
 const PlanView := preload("res://scenes/editor/plan_view.gd")
 const Toolbar := preload("res://scenes/editor/toolbar.gd")
 const Inspector := preload("res://scenes/editor/inspector.gd")
+const TopBar := preload("res://scenes/editor/top_bar.gd")
 const BottomBar := preload("res://scenes/editor/bottom_bar.gd")
 const DetailView := preload("res://scenes/editor/detail_view.gd")
 const UI_FONT_SIZE: int = 22
@@ -22,6 +23,7 @@ const DETAIL_MODE_KEYS: Dictionary = {
 
 var ctl: EditorController
 var plan: PlanView
+var top_bar: TopBar
 var toolbar: Toolbar
 var inspector: Inspector
 var bottom: BottomBar
@@ -80,6 +82,11 @@ func _build_ui() -> void:
 	root.add_theme_constant_override("separation", GAP)
 	add_child(root)
 
+	top_bar = TopBar.new()
+	top_bar.setup(ctl)
+	top_bar.new_requested.connect(_new)
+	top_bar.open_requested.connect(_open)
+	top_bar.save_requested.connect(_save)
 	middle = HBoxContainer.new()
 	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	middle.add_theme_constant_override("separation", GAP)
@@ -87,16 +94,20 @@ func _build_ui() -> void:
 
 	toolbar = Toolbar.new()
 	toolbar.setup(ctl)
-	toolbar.new_requested.connect(_new)
-	toolbar.open_requested.connect(_open)
-	toolbar.save_requested.connect(_save)
 	middle.add_child(toolbar)
+
+	# the bar sits above the plan only, so the tool palette keeps the full window height
+	var centre: VBoxContainer = VBoxContainer.new()
+	centre.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	centre.add_theme_constant_override("separation", GAP)
+	middle.add_child(centre)
+	centre.add_child(top_bar)
 
 	plan = PlanView.new()
 	plan.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	plan.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	plan.setup(ctl)
-	middle.add_child(plan)
+	centre.add_child(plan)
 
 	inspector = Inspector.new()
 	inspector.setup(ctl)
@@ -193,6 +204,7 @@ func _refresh() -> void:
 		ctl.clear_shock()
 	detail.refresh()
 	middle.visible = not detail.visible
+	top_bar.refresh()
 	toolbar.refresh()
 	inspector.refresh()
 	bottom.refresh()

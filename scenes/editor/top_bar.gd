@@ -1,0 +1,42 @@
+extends HBoxContainer
+## Top bar: new / open / save and undo / redo. Always visible (undo also works in the detail).
+
+signal new_requested
+signal open_requested
+signal save_requested
+
+const BUTTON_HEIGHT: int = 48
+
+var ctl: EditorController
+var _undo_button: Button
+var _redo_button: Button
+
+
+func setup(ctl_: EditorController) -> void:
+	ctl = ctl_
+	add_theme_constant_override("separation", 4)
+	_action(tr("Nová"), func() -> void: new_requested.emit())
+	_action(tr("Otevřít…"), func() -> void: open_requested.emit())
+	_action(tr("Uložit…"), func() -> void: save_requested.emit())
+	var gap: Control = Control.new()
+	gap.custom_minimum_size = Vector2(16, 0)
+	add_child(gap)
+	_undo_button = _action(tr("↶ Zpět"), func() -> void: ctl.undo())
+	_redo_button = _action(tr("↷ Znovu"), func() -> void: ctl.redo())
+	_undo_button.tooltip_text = tr("⌘Z")
+	_redo_button.tooltip_text = tr("⌘⇧Z")
+
+
+func _action(text: String, on_press: Callable) -> Button:
+	var b: Button = Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(130, BUTTON_HEIGHT)
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(on_press)
+	add_child(b)
+	return b
+
+
+func refresh() -> void:
+	_undo_button.disabled = not ctl.can_undo()
+	_redo_button.disabled = not ctl.can_redo()
