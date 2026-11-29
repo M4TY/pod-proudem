@@ -120,3 +120,24 @@ func test_low_counters_cannot_reissue_ids() -> void:
 	assert_true(not [a, b].has(fresh), "device id %s is new" % fresh)
 	var fc: String = loaded.add_cable("cyky_3x1_5", Installation.PANEL_ID, a, PackedVector2Array())
 	assert_true(fc != c, "cable id is new")
+
+
+func test_plan_saved_as_dict_and_old_string_accepted() -> void:
+	var inst: Installation = Installation.new_default()
+	var d: Dictionary = JSON.parse_string(JSON.stringify(InstallationIO.to_dict(inst)))
+	assert_true(d["plan"] is Dictionary, "plan serialised as dictionary")
+	var res: Dictionary = InstallationIO.from_dict(d)
+	assert_true(bool(res["ok"]), String(res["error"]))
+	assert_eq((res["inst"] as Installation).plan.walls, inst.plan.walls)
+	d["plan"] = "kitchen_hallway"
+	assert_true(bool(InstallationIO.from_dict(d)["ok"]), "old string id loads")
+
+
+func test_bad_plan_rejected_in_czech() -> void:
+	var d: Dictionary = JSON.parse_string(JSON.stringify(InstallationIO.to_dict(Installation.new_default())))
+	d["plan"] = {"rooms": "x", "doors": []}
+	var res: Dictionary = InstallationIO.from_dict(d)
+	assert_true(not bool(res["ok"]))
+	assert_true(String(res["error"]).contains("neplatný půdorys"), String(res["error"]))
+	d["plan"] = "bogus"
+	assert_true(not bool(InstallationIO.from_dict(d)["ok"]))

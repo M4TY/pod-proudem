@@ -3,7 +3,6 @@ extends RefCounted
 ## Converts an Installation to and from a JSON-friendly Dictionary (save files, undo snapshots).
 
 const FORMAT_VERSION: int = 1
-const PLAN_ID: String = "kitchen_hallway"
 const _KEYS: Array[String] = ["version", "plan", "devices", "cables", "wires", "connections", "counters"]
 
 
@@ -45,7 +44,7 @@ static func to_dict(inst: Installation) -> Dictionary:
 		})
 	return {
 		"version": FORMAT_VERSION,
-		"plan": PLAN_ID,
+		"plan": inst.plan.to_dict(),
 		"devices": devices,
 		"cables": cables,
 		"wires": wires,
@@ -94,8 +93,8 @@ static func _build_error(d: Dictionary) -> String:
 			return _bad(TranslationServer.translate("chybí položka „%s“") % k)
 	if not _is_num(d["version"]) or int(d["version"]) != FORMAT_VERSION:
 		return TranslationServer.translate("Soubor je z jiné verze hry.")
-	if d["plan"] != PLAN_ID:
-		return _bad(TranslationServer.translate("neznámý půdorys"))
+	if FloorPlan.from_dict(d["plan"]) == null:
+		return _bad(TranslationServer.translate("neplatný půdorys"))
 	if not (d["devices"] is Array and d["cables"] is Array and d["wires"] is Array \
 			and d["connections"] is Dictionary and d["counters"] is Dictionary):
 		return _bad(TranslationServer.translate("špatný typ položky"))
@@ -105,7 +104,7 @@ static func _build_error(d: Dictionary) -> String:
 ## Builds the installation; returns an Installation or an error String.
 static func _parse(d: Dictionary) -> Variant:
 	var inst: Installation = Installation.new()
-	inst.plan = FloorPlan.kitchen_hallway()
+	inst.plan = FloorPlan.from_dict(d["plan"])
 	var malformed: String = _bad(TranslationServer.translate("špatná struktura dat"))
 	for e: Variant in d["devices"]:
 		if not (e is Dictionary and e.has_all(["id", "type_id", "position", "wagos", "din", "appliance"])):
