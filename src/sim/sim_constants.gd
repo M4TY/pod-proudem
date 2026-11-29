@@ -40,3 +40,4 @@ const DEAD_VOLTAGE: float = 1.0  # V, below this a point is dead for the ohmmete
 const BREAKER_OVERLOAD_HEAT_RATIO: float = 0.5  # breaker heat_ratio above which diagnostics report it overloaded
 const DIAG_FULL_VOLTAGE: float = 200.0  # V, L-N voltage at or above which diagnostics call a load fully supplied
 const DIAG_SERIES_MIN_VOLTAGE: float = 20.0  # V, L-N voltage above which (and below DIAG_FULL_VOLTAGE) a load may be in series
+const ENERGY_PRICE: float = 6.0  # Kč per kWh on the electricity meter

@@ -14,6 +14,7 @@ const COL_MUTED := Color(0.68, 0.7, 0.74)
 
 var ctl: EditorController
 var _time: Label
+var _meter: Label
 var _message: Label
 var _events: Array[Label] = []
 var _speed_buttons: Array[Button] = []  # pause, 1x, 10x, 100x
@@ -52,6 +53,9 @@ func setup(ctl_: EditorController) -> void:
 	_time = Label.new()
 	_time.add_theme_font_size_override("font_size", 28)
 	left.add_child(_time)
+	_meter = Label.new()
+	_meter.add_theme_font_size_override("font_size", 22)
+	left.add_child(_meter)
 	var keys: Label = Label.new()
 	keys.text = tr("Mezerník = pauza")
 	keys.add_theme_font_size_override("font_size", 16)
@@ -100,6 +104,7 @@ func refresh() -> void:
 			_set_color(_speed_buttons[i], "font_color", COL_INFO if ctl.paused else Color.WHITE)
 			_speed_buttons[i].text = tr("Spustit") if ctl.paused else tr("Pauza")
 	_time.text = tr("Čas %s") % EventText.format_time(ctl.sim.time) + ("  " + tr("(pauza)") if ctl.paused else "")
+	_meter.text = ctl.meter_text()
 	# while the detail is open it shows the message itself
 	_message.text = ctl.message
 	_message.visible = not ctl.message.is_empty() and ctl.detail_device.is_empty()

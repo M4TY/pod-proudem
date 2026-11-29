@@ -69,6 +69,7 @@ var hover_enabled: bool = true  # off for --shot so the real mouse position does
 var _device: String = ""
 var _epoch: int = 0  # ctl.model_epoch the controller state belongs to
 var _title: Label
+var _kwh_label: Label
 var _hint: Label
 var _menu: VBoxContainer
 var _canvas: Control
@@ -121,6 +122,9 @@ func setup(ctl_: EditorController) -> void:
 	_title = Label.new()
 	_title.add_theme_font_size_override("font_size", TITLE_SIZE)
 	header.add_child(_title)
+	_kwh_label = Label.new()
+	_kwh_label.add_theme_font_size_override("font_size", 22)
+	header.add_child(_kwh_label)
 	_hint = Label.new()
 	_hint.text = tr("Klikni na konec vodiče dole, pak na svorku = zapojit. Klik na zapojený konec = odpojit.")
 	_hint.add_theme_font_size_override("font_size", 18)
@@ -213,6 +217,8 @@ func refresh() -> void:
 		_epoch = ctl.model_epoch
 		return
 	ensure_controller()
+	_kwh_label.visible = _device == Installation.PANEL_ID
+	_kwh_label.text = ctl.meter_text()
 	if _epoch != ctl.model_epoch:  # undo/redo/load: probes and a half-chosen wire end may point nowhere
 		_epoch = ctl.model_epoch
 		dc.clear_probes()

@@ -27,6 +27,7 @@ var reading: Dictionary = {}  # Instruments.clamp_cable result of clamp_target, 
 var speed: float = 1.0
 var highlight_breaker: String = ""  # DIN breaker whose circuit the plan emphasises, "" = none
 var paused: bool = false
+var meter_kwh: float = 0.0  # electricity meter: total consumption since the build started
 var model_epoch: int = 0  # bumped whenever the whole model is replaced (load, new, undo/redo)
 
 var _built_revision: int = -1
@@ -346,7 +347,7 @@ func sync() -> void:
 func save_to(path: String) -> bool:
 	checkpoint()
 	_sync()
-	var err: String = SaveFile.write(path, inst, sim.circuit)
+	var err: String = SaveFile.write(path, inst, sim.circuit, meter_kwh)
 	message = err if not err.is_empty() else tr("Uloženo.")
 	return err.is_empty()
 
@@ -359,6 +360,7 @@ func load_from(path: String) -> bool:
 		return false
 	_backup_current()
 	_replace_model(res["inst"], res["switching"])
+	meter_kwh = float(res["meter_kwh"])
 	message = tr("Načteno.")
 	return true
 
@@ -379,7 +381,7 @@ func autosave_tick(real_dt: float, path: String) -> bool:
 	if _autosave_idle < AUTOSAVE_DELAY:
 		return false
 	_autosave_idle = 0.0  # on failure this also makes the next attempt wait AUTOSAVE_DELAY
-	var err: String = SaveFile.write(path, inst, sim.circuit)
+	var err: String = SaveFile.write(path, inst, sim.circuit, meter_kwh)
 	if not err.is_empty():
 		message = tr("Automatické uložení selhalo: ") + err
 		return false
@@ -393,7 +395,7 @@ func autosave_force(path: String) -> void:
 	var sig: int = state_signature()
 	if sig == _autosave_sig:
 		return
-	var err: String = SaveFile.write(path, inst, sim.circuit)
+	var err: String = SaveFile.write(path, inst, sim.circuit, meter_kwh)
 	if err.is_empty():
 		_autosave_sig = sig
 	else:
@@ -412,6 +414,7 @@ func restore_autosave(path: String) -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(bad))
 		DirAccess.rename_absolute(ProjectSettings.globalize_path(path), ProjectSettings.globalize_path(bad))
 		_replace_model(Installation.new_default(), {})
+		meter_kwh = 0.0
 		message = tr("Automatické uložení je poškozené, začínáš znovu.")
 	_undo_stack.clear()
 	_redo_stack.clear()
@@ -425,6 +428,7 @@ func new_installation() -> void:
 	checkpoint()
 	var backed_up: bool = _backup_current()
 	_replace_model(Installation.new_default(), {})
+	meter_kwh = 0.0
 	message = tr("Nová stavba. Předchozí je zálohovaná.") if backed_up else tr("Nová stavba.")
 
 
@@ -435,7 +439,7 @@ func _backup_current() -> bool:
 	if inst.devices.size() <= 1 and panel.din.is_empty() and inst.wires.is_empty():
 		return false
 	_sync()
-	return SaveFile.write(backup_path, inst, sim.circuit).is_empty()
+	return SaveFile.write(backup_path, inst, sim.circuit, meter_kwh).is_empty()
 
 
 ## Replaces the model in place and starts a fresh simulation (no heat or damage carried over).
@@ -531,7 +535,40 @@ func _restore(snapshot: Dictionary) -> bool:
 func tick(real_dt: float) -> void:
 	checkpoint()
 	_sync()
-	record_events(sim.step(0.0 if paused else real_dt * speed))
+	var sim_dt: float = 0.0 if paused else real_dt * speed
+	record_events(sim.step(sim_dt))
+	meter_kwh += meter_power() * sim_dt / 3_600_000.0
+
+
+## Instantaneous power delivered into the house in W (source voltage x source current), >= 0.
+func meter_power() -> float:
+	var grid: GridSource = sim.circuit.get_element("panel.grid") as GridSource
+	if grid == null or sim.solution == null:
+		return 0.0
+	var v: float = sim.solution.voltage_between("panel/supply.L", "panel/supply.PEN")
+	return maxf(0.0, v * grid.current_l)
+
+
+func meter_cost() -> float:
+	return meter_kwh * SimConstants.ENERGY_PRICE
+
+
+## "Elektroměr: 2 345 W · 1,234 kWh · 7,40 Kč" with Czech separators.
+func meter_text() -> String:
+	return TranslationServer.translate("Elektroměr: %s W · %s kWh · %s Kč") % [
+		_cz(roundf(meter_power()), 0), _cz(meter_kwh, 3), _cz(meter_cost(), 2)]
+
+
+static func _cz(v: float, decimals: int) -> String:
+	var s: String = ("%." + str(decimals) + "f") % v
+	var parts: PackedStringArray = s.split(".")
+	var whole: String = parts[0]
+	var out: String = ""
+	while whole.length() > 3:
+		out = "\u00a0" + whole.substr(whole.length() - 3) + out
+		whole = whole.substr(0, whole.length() - 3)
+	out = whole + out
+	return out + ("," + parts[1] if parts.size() > 1 else "")
 
 
 func clear_shock() -> void:

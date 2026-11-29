@@ -205,6 +205,7 @@ func _appliance_picker(d: PlacedDevice) -> void:
 
 
 func _build_panel(d: PlacedDevice) -> void:
+	_live_label(func(l: Label) -> void: l.text = ctl.meter_text())
 	if d.din.is_empty():
 		_hint(tr("Rozvodnice je zatím prázdná. Přístroje se vkládají v detailu."))
 		return

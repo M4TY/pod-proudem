@@ -50,11 +50,12 @@ static func apply_switching(circuit: Circuit, state: Dictionary) -> void:
 
 
 ## Returns "" on success, otherwise a Czech error message.
-static func write(path: String, inst: Installation, circuit: Circuit) -> String:
+static func write(path: String, inst: Installation, circuit: Circuit, meter_kwh: float = 0.0) -> String:
 	var data: Dictionary = {
 		"format": FORMAT,
 		"installation": InstallationIO.to_dict(inst),
 		"switching": switching_state(circuit),
+		"meter_kwh": meter_kwh,
 	}
 	# write next to the target and rename over it, so a failed write never truncates an existing file
 	var fail: String = TranslationServer.translate("Soubor se nepodařilo uložit.")
@@ -79,9 +80,9 @@ static func write(path: String, inst: Installation, circuit: Circuit) -> String:
 	return ""
 
 
-## Returns {"ok", "inst", "switching", "error"}.
+## Returns {"ok", "inst", "switching", "meter_kwh", "error"}.
 static func read(path: String) -> Dictionary:
-	var fail: Dictionary = {"ok": false, "inst": null, "switching": {}, "error": ""}
+	var fail: Dictionary = {"ok": false, "inst": null, "switching": {}, "meter_kwh": 0.0, "error": ""}
 	if not FileAccess.file_exists(path):
 		fail["error"] = TranslationServer.translate("Soubor neexistuje.")
 		return fail
@@ -105,4 +106,9 @@ static func read(path: String) -> Dictionary:
 		fail["error"] = String(res["error"])
 		return fail
 	var sw: Variant = data.get("switching", {})
-	return {"ok": true, "inst": res["inst"], "switching": sw if sw is Dictionary else {}, "error": ""}
+	var kwh: Variant = data.get("meter_kwh", 0.0)
+	var kwh_ok: bool = (kwh is float or kwh is int) and is_finite(float(kwh)) and float(kwh) >= 0.0
+	return {
+		"ok": true, "inst": res["inst"], "switching": sw if sw is Dictionary else {},
+		"meter_kwh": float(kwh) if kwh_ok else 0.0, "error": "",
+	}
