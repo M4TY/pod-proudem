@@ -41,6 +41,7 @@ var _snapshot: Dictionary = {}  # snapshot of the model at _snapshot_revision
 var _snapshot_revision: int = -1
 var _autosave_sig: int = 0  # state_signature() of the last autosaved (or restored) state
 var _autosave_seen_sig: int = 0
+var _autosave_kwh: float = 0.0  # meter_kwh at the last autosave (or restore)
 var _autosave_idle: float = 0.0
 var backup_path: String = AUTOSAVE_BACKUP_PATH  # where New/Open back up a non-empty build
 
@@ -51,8 +52,9 @@ func _init(inst_: Installation) -> void:
 	_built_revision = inst.revision
 	_snapshot = InstallationIO.to_dict(inst)
 	_snapshot_revision = inst.revision
-	_autosave_sig = state_signature()
+	_autosave_sig = _autosave_fingerprint()
 	_autosave_seen_sig = _autosave_sig
+	_autosave_kwh = meter_kwh
 
 
 func set_tool(t: int, type_id: String = "") -> void:
@@ -367,9 +369,15 @@ func load_from(path: String) -> bool:
 
 ## Saves to `path` once the model (wiring or switch positions) changed and stayed unchanged for
 ## AUTOSAVE_DELAY real seconds. Returns true when it saved. Errors only go to `message`.
+## state_signature() plus a coarse meter bucket, so a running meter alone also gets autosaved
+## (state_signature() itself stays meter-free: it drives diagnosis and measurement refresh).
+func _autosave_fingerprint() -> int:
+	return hash([state_signature(), floori(meter_kwh * 100.0)])
+
+
 func autosave_tick(real_dt: float, path: String) -> bool:
 	_sync()
-	var sig: int = state_signature()
+	var sig: int = _autosave_fingerprint()
 	if sig == _autosave_sig:
 		_autosave_seen_sig = sig
 		_autosave_idle = 0.0
@@ -386,18 +394,20 @@ func autosave_tick(real_dt: float, path: String) -> bool:
 		message = tr("Automatické uložení selhalo: ") + err
 		return false
 	_autosave_sig = sig
+	_autosave_kwh = meter_kwh
 	return true
 
 
 ## Saves right away (window close), regardless of the delay, when something changed.
 func autosave_force(path: String) -> void:
 	_sync()
-	var sig: int = state_signature()
-	if sig == _autosave_sig:
+	var sig: int = _autosave_fingerprint()
+	if sig == _autosave_sig and is_equal_approx(meter_kwh, _autosave_kwh):
 		return
 	var err: String = SaveFile.write(path, inst, sim.circuit, meter_kwh)
 	if err.is_empty():
 		_autosave_sig = sig
+		_autosave_kwh = meter_kwh
 	else:
 		message = tr("Automatické uložení selhalo: ") + err
 
@@ -420,8 +430,9 @@ func restore_autosave(path: String) -> void:
 	_redo_stack.clear()
 	_snapshot = InstallationIO.to_dict(inst)
 	_snapshot_revision = inst.revision
-	_autosave_sig = state_signature()
+	_autosave_sig = _autosave_fingerprint()
 	_autosave_seen_sig = _autosave_sig
+	_autosave_kwh = meter_kwh
 
 
 func new_installation() -> void:

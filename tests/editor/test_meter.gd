@@ -86,3 +86,32 @@ func test_meter_text_czech() -> void:
 	ctl.meter_kwh = 1.234
 	assert_true(ctl.meter_text().contains("1,234 kWh"), ctl.meter_text())
 	assert_true(ctl.meter_text().contains("7,40 Kč"), ctl.meter_text())
+
+
+func test_meter_only_change_is_autosaved() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	var p: String = "user://test_meter_autosave.elektro"
+	ctl.autosave_force(p)  # baseline
+	ctl.set_appliance(setup[1]["k1"], "kettle")
+	ctl.autosave_force(p)
+	var before: float = ctl.meter_kwh
+	ctl.speed = 100.0
+	for i: int in 20:
+		ctl.tick(1.0)
+	assert_true(ctl.meter_kwh > before + 0.1)
+	ctl.autosave_force(p)  # nothing but the meter changed
+	var other: EditorController = EditorController.new(Installation.new_default())
+	assert_true(other.load_from(p))
+	assert_near(other.meter_kwh, ctl.meter_kwh, 1e-6)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+
+
+func test_new_installation_resets_meter_after_build() -> void:
+	var setup: Array = _installed()
+	var ctl: EditorController = setup[0]
+	ctl.backup_path = "user://test_meter_backup.elektro"
+	ctl.meter_kwh = 3.0
+	ctl.new_installation()
+	assert_eq(ctl.meter_kwh, 0.0)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ctl.backup_path))
