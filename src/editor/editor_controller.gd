@@ -58,7 +58,7 @@ func _init(inst_: Installation) -> void:
 	plan_edit = PlanEditController.new(self)
 	sim = Simulator.new(CircuitBuilder.build(inst))
 	_built_revision = inst.revision
-	_snapshot = InstallationIO.to_dict(inst)
+	_snapshot = _snap()
 	_snapshot_revision = inst.revision
 	_autosave_sig = _autosave_fingerprint()
 	_autosave_seen_sig = _autosave_sig
@@ -459,7 +459,7 @@ func load_from(path: String) -> bool:
 ## state_signature() plus a coarse meter bucket, so a running meter alone also gets autosaved
 ## (state_signature() itself stays meter-free: it drives diagnosis and measurement refresh).
 func _autosave_fingerprint() -> int:
-	return hash([state_signature(), floori(meter_kwh * 100.0)])
+	return hash([state_signature(), floori(meter_kwh * 100.0), job_id])
 
 
 func autosave_tick(real_dt: float, path: String) -> bool:
@@ -523,7 +523,7 @@ func restore_autosave(path: String) -> bool:
 		message = tr("Automatické uložení je poškozené, začínáš znovu.")
 	_undo_stack.clear()
 	_redo_stack.clear()
-	_snapshot = InstallationIO.to_dict(inst)
+	_snapshot = _snap()
 	_snapshot_revision = inst.revision
 	_autosave_sig = _autosave_fingerprint()
 	_autosave_seen_sig = _autosave_sig
@@ -555,7 +555,7 @@ func start_job(id: String) -> void:
 	job_id = id
 	_undo_stack.clear()
 	_redo_stack.clear()
-	_snapshot = InstallationIO.to_dict(inst)
+	_snapshot = _snap()
 	_snapshot_revision = inst.revision
 	message = String(JobCatalog.job(id)["title"])
 	if backed_up:
@@ -642,8 +642,15 @@ func checkpoint() -> void:
 	if _undo_stack.size() > UNDO_LIMIT:
 		_undo_stack.remove_at(0)
 	_redo_stack.clear()
-	_snapshot = InstallationIO.to_dict(inst)
+	_snapshot = _snap()
 	_snapshot_revision = inst.revision
+
+
+## Model snapshot that also carries the active job, so undo/redo restore the job with the build.
+func _snap() -> Dictionary:
+	var d: Dictionary = InstallationIO.to_dict(inst)
+	d["job_id"] = job_id
+	return d
 
 
 func can_undo() -> bool:
@@ -679,10 +686,13 @@ func redo() -> bool:
 ## Restores a snapshot into the live model. The simulator is kept: _sync() swaps in the rebuilt
 ## circuit and carries switch state and heat over. Undo is rewinding time, so it never shocks.
 func _restore(snapshot: Dictionary) -> bool:
-	var res: Dictionary = InstallationIO.from_dict(snapshot)
+	var model: Dictionary = snapshot.duplicate()
+	model.erase("job_id")
+	var res: Dictionary = InstallationIO.from_dict(model)
 	if not bool(res["ok"]):
 		return false
 	inst.assign_from(res["inst"])
+	job_id = String(snapshot.get("job_id", ""))
 	_snapshot = snapshot
 	_snapshot_revision = inst.revision
 	_sync()
