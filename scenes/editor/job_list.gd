@@ -4,6 +4,7 @@ extends Control
 signal job_chosen(id: String)
 signal back_requested
 
+const JobUi := preload("res://scenes/editor/job_ui.gd")
 const BG_COLOR: Color = Color(0.08, 0.09, 0.11)
 const ACCENT: Color = Color(1.0, 0.78, 0.15)
 const COL_MUTED: Color = Color(0.68, 0.7, 0.74)
@@ -59,16 +60,12 @@ func _init() -> void:
 
 
 func open(progress: JobProgress) -> void:
-	_earned.text = tr("Vyděláno celkem: %s Kč") % _money(progress.total_earned())
+	_earned.text = tr("Vyděláno celkem: %s Kč") % JobUi.money(progress.total_earned())
 	for ch: Node in _grid.get_children():
 		ch.queue_free()
 	for id: String in JobCatalog.ids():
 		_grid.add_child(_card(id, progress))
 	visible = true
-
-
-static func star_text(filled: int) -> String:
-	return "★".repeat(clampi(filled, 0, 3)) + "☆".repeat(3 - clampi(filled, 0, 3))
 
 
 func _card(id: String, progress: JobProgress) -> Control:
@@ -91,13 +88,13 @@ func _card(id: String, progress: JobProgress) -> Control:
 	box.add_theme_constant_override("separation", 8)
 	margin.add_child(box)
 
-	box.add_child(_label(str(job["title"]), 30, Color.WHITE))
-	box.add_child(_label(str(job["customer"]), 22, COL_MUTED))
-	box.add_child(_label(tr("Obtížnost: %s") % star_text(int(job["difficulty"])), 22, COL_MUTED))
-	var best: Label = _label(tr("Nejlepší: %s") % star_text(stars) if stars > 0 else tr("Zatím nesplněno"),
+	box.add_child(JobUi.label(str(job["title"]), 30, Color.WHITE))
+	box.add_child(JobUi.label(str(job["customer"]), 22, COL_MUTED))
+	box.add_child(JobUi.label(tr("Obtížnost: %s") % JobUi.star_text(int(job["difficulty"])), 22, COL_MUTED))
+	var best: Label = JobUi.label(tr("Nejlepší: %s") % JobUi.star_text(stars) if stars > 0 else tr("Zatím nesplněno"),
 			26, ACCENT if stars > 0 else COL_MUTED)
 	box.add_child(best)
-	box.add_child(_label(tr("Rozpočet %s Kč  ·  Odměna %s Kč") % [_money(float(job["budget"])), _money(float(job["reward"]))], 22, COL_MUTED))
+	box.add_child(JobUi.label(tr("Rozpočet %s Kč  ·  Odměna %s Kč") % [JobUi.money(float(job["budget"])), JobUi.money(float(job["reward"]))], 22, COL_MUTED))
 	var spacer: Control = Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(spacer)
@@ -110,28 +107,9 @@ func _card(id: String, progress: JobProgress) -> Control:
 		go.pressed.connect(func() -> void: job_chosen.emit(id))
 		box.add_child(go)
 	else:
-		box.add_child(_label("🔒 " + tr("Nejdřív splň předchozí zakázku"), 22, Color(0.55, 0.57, 0.62)))
+		box.add_child(JobUi.label("🔒 " + tr("Nejdřív splň předchozí zakázku"), 22, Color(0.55, 0.57, 0.62)))
 		card.modulate = Color(1, 1, 1, 0.6)
 	return card
-
-
-func _label(text: String, size_: int, color: Color) -> Label:
-	var l: Label = Label.new()
-	l.text = text
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.add_theme_font_size_override("font_size", size_)
-	l.add_theme_color_override("font_color", color)
-	return l
-
-
-func _money(v: float) -> String:
-	var s: String = str(int(roundf(v)))
-	var out: String = ""
-	for i: int in s.length():
-		if i > 0 and (s.length() - i) % 3 == 0:
-			out += " "
-		out += s[i]
-	return out
 
 
 func _draw() -> void:

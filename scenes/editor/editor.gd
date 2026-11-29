@@ -123,6 +123,8 @@ func _ready() -> void:
 			_show_job_list()
 		elif shot_name == "job_panel":
 			_start_job("kitchen_sockets")
+		elif shot_name == "job_panel_flat":
+			_start_job("flat")
 		elif shot_name == "job_result":
 			_start_job("fix_tripping")
 			_check_job(true)
@@ -234,7 +236,7 @@ func _build_ui() -> void:
 
 
 func _process(delta: float) -> void:
-	if not menu.visible and not job_list.visible:
+	if not menu.visible and not job_list.visible and not job_result.visible:
 		ctl.tick(delta)
 	if not _shot_mode:
 		ctl.autosave_tick(delta, EditorController.AUTOSAVE_PATH)

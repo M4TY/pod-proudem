@@ -1,7 +1,7 @@
 extends Control
 ## Modal checklist of a job check or submission, styled like the map picker.
 
-const JobList := preload("res://scenes/editor/job_list.gd")
+const JobUi := preload("res://scenes/editor/job_ui.gd")
 
 signal back_requested
 signal next_requested
@@ -52,9 +52,9 @@ func show_result(res: Dictionary, submitted: bool, has_next: bool = true) -> voi
 	var heading: String = tr("Kontrola")
 	if submitted:
 		heading = tr("Zakázka splněna") if passed else tr("Ještě to není ono")
-	_box.add_child(_label(heading, 34, (COL_OK if passed else COL_BAD) if submitted else Color.WHITE))
+	_box.add_child(JobUi.label(heading, 34, (COL_OK if passed else COL_BAD) if submitted else Color.WHITE))
 	if submitted and passed:
-		_box.add_child(_label("%s     %s" % [JobList.star_text(int(res["stars"])), tr("Vyděláno: %s Kč") % _money(float(res["earned"]))], 32, ACCENT))
+		_box.add_child(JobUi.label("%s     %s" % [JobUi.star_text(int(res["stars"])), tr("Vyděláno: %s Kč") % JobUi.money(float(res["earned"]))], 32, ACCENT))
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 0)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -90,7 +90,7 @@ func _item_row(item: Dictionary) -> Control:
 	var ok: bool = bool(item["ok"])
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
-	var mark: Label = _label("✓" if ok else "✗", 30, COL_OK if ok else COL_BAD)
+	var mark: Label = JobUi.label("✓" if ok else "✗", 30, COL_OK if ok else COL_BAD)
 	mark.custom_minimum_size = Vector2(36, 0)
 	mark.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	row.add_child(mark)
@@ -100,10 +100,10 @@ func _item_row(item: Dictionary) -> Control:
 	var text: String = str(item["text"])
 	if bool(item.get("safety", false)):
 		text = tr("Bezpečnost") + ": " + text
-	col.add_child(_label(text, 22, Color.WHITE))
+	col.add_child(JobUi.label(text, 22, Color.WHITE))
 	var why: String = str(item.get("why", ""))
 	if not ok and not why.is_empty():
-		col.add_child(_label(why, 20, COL_MUTED))
+		col.add_child(JobUi.label(why, 20, COL_MUTED))
 	return row
 
 
@@ -118,20 +118,3 @@ func _button(text: String, on_press: Callable) -> Button:
 	return b
 
 
-func _label(text: String, size_: int, color: Color) -> Label:
-	var l: Label = Label.new()
-	l.text = text
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.add_theme_font_size_override("font_size", size_)
-	l.add_theme_color_override("font_color", color)
-	return l
-
-
-func _money(v: float) -> String:
-	var s: String = str(int(roundf(v)))
-	var out: String = ""
-	for i: int in s.length():
-		if i > 0 and (s.length() - i) % 3 == 0:
-			out += " "
-		out += s[i]
-	return out
