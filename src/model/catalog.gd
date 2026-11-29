@@ -51,6 +51,14 @@ const _CABLES: Dictionary = {
 	"cyky_3x4": {"name": "CYKY-J 3x4", "section": 4.0, "colors": [0, 1, 2], "price_per_m": 65.0},
 	"cyky_3x6": {"name": "CYKY-J 3x6", "section": 6.0, "colors": [0, 1, 2], "price_per_m": 95.0},
 	"cyky_4x1_5": {"name": "CYKY-J 4x1,5", "section": 1.5, "colors": [0, 1, 3, 4], "price_per_m": 35.0},
+	# no green-yellow core: the usual cable from a box to a switch (the switch needs no PE)
+	"cyky_o_3x1_5": {"name": "CYKY-O 3x1,5", "section": 1.5, "colors": [1, 3, 4], "names": ["L1", "L2", "L3"], "price_per_m": 30.0},
+	# single conductors (CY / H07V-U) for pulling into a conduit, one colour each
+	"cy_1_5_brown": {"name": "CY 1,5 hnědý", "section": 1.5, "colors": [1], "names": ["L"], "price_per_m": 8.0},
+	"cy_1_5_black": {"name": "CY 1,5 černý", "section": 1.5, "colors": [3], "names": ["L2"], "price_per_m": 8.0},
+	"cy_1_5_grey": {"name": "CY 1,5 šedý", "section": 1.5, "colors": [4], "names": ["L3"], "price_per_m": 8.0},
+	"cy_1_5_blue": {"name": "CY 1,5 modrý", "section": 1.5, "colors": [2], "names": ["N"], "price_per_m": 8.0},
+	"cy_1_5_pe": {"name": "CY 1,5 zelenožlutý", "section": 1.5, "colors": [0], "names": ["PE"], "price_per_m": 8.0},
 }
 
 const _APPLIANCES: Dictionary = {
@@ -132,9 +140,13 @@ static func cable(type_id: String) -> Dictionary:
 	for i: int in src["colors"]:
 		cores.append(palette[i])
 	out["cores"] = cores
-	# PE, L, N / PE, L1, L2, L3
-	out["core_names"] = _strings(["PE", "L", "N"] if cores.size() == 3 else ["PE", "L1", "L2", "L3"])
+	# PE, L, N / PE, L1, L2, L3, unless the cable names its cores (CYKY-O, single CY conductors)
+	if src.has("names"):
+		out["core_names"] = _strings(src["names"])
+	else:
+		out["core_names"] = _strings(["PE", "L", "N"] if cores.size() == 3 else ["PE", "L1", "L2", "L3"])
 	out.erase("colors")
+	out.erase("names")
 	return out
 
 

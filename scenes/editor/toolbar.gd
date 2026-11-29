@@ -10,7 +10,15 @@ const COL_KEY := Color(1, 1, 1, 0.45)
 const CABLE_ROWS: Array = [
 	[["3×1,5", "cyky_3x1_5", "cable3"], ["3×2,5", "cyky_3x2_5", "cable3"]],
 	[["3×4", "cyky_3x4", "cable3"], ["3×6", "cyky_3x6", "cable3"]],
-	[["4×1,5", "cyky_4x1_5", "cable4"]],
+	[["4×1,5", "cyky_4x1_5", "cable4"], ["3×1,5 O", "cyky_o_3x1_5", "cable3o"]],
+]
+# single CY 1,5 conductors: one small colour swatch each, all in one row
+const WIRE_SWATCHES: Array = [
+	["cy_1_5_brown", Catalog.COLOR_L, "CY 1,5 hnědý"],
+	["cy_1_5_black", Catalog.COLOR_BLACK, "CY 1,5 černý"],
+	["cy_1_5_grey", Catalog.COLOR_GREY, "CY 1,5 šedý"],
+	["cy_1_5_blue", Catalog.COLOR_N, "CY 1,5 modrý"],
+	["cy_1_5_pe", Catalog.COLOR_PE, "CY 1,5 zelenožlutý"],
 ]
 const COL_SECTION := Color(0.7, 0.72, 0.76)
 
@@ -39,13 +47,17 @@ func setup(ctl_: EditorController) -> void:
 	_add(first_row, tr("Přesunout"), EditorTool.Tool.MOVE, "", "move", true)
 	_section(box, tr("Prvky"))
 	_add(box, tr("Zásuvka"), EditorTool.Tool.PLACE, "socket", "socket")
-	_add(box, tr("Vypínač ř. 1"), EditorTool.Tool.PLACE, "switch_1", "switch_1")
-	_add(box, tr("Vypínač ř. 5"), EditorTool.Tool.PLACE, "switch_5", "switch_5")
-	_add(box, tr("Vypínač ř. 6"), EditorTool.Tool.PLACE, "switch_6", "switch_6")
-	_add(box, tr("Vypínač ř. 7"), EditorTool.Tool.PLACE, "switch_7", "switch_7")
+	# switches two per row so the palette (with cables and CY wires) still fits without scrolling
+	for pair: Array in [[["ř. 1", "switch_1"], ["ř. 5", "switch_5"]], [["ř. 6", "switch_6"], ["ř. 7", "switch_7"]]]:
+		var srow: HBoxContainer = HBoxContainer.new()
+		srow.add_theme_constant_override("separation", 4)
+		box.add_child(srow)
+		for sw: Array in pair:
+			_add(srow, tr(sw[0]), EditorTool.Tool.PLACE, sw[1], sw[1], true)
+			(_entries[-1]["button"] as Button).tooltip_text = tr("Vypínač %s") % tr(sw[0])
 	_add(box, tr("Světlo"), EditorTool.Tool.PLACE, "light", "light")
 	_add(box, tr("Krabice"), EditorTool.Tool.PLACE, "junction_box", "junction_box")
-	_section(box, tr("Kabely CYKY"))
+	_section(box, tr("Kabely a vodiče"))
 	# cables share rows (two per row) so the whole palette fits without scrolling
 	for pair: Array in CABLE_ROWS:
 		var crow: HBoxContainer = HBoxContainer.new()
@@ -53,6 +65,17 @@ func setup(ctl_: EditorController) -> void:
 		box.add_child(crow)
 		for c: Array in pair:
 			_add(crow, tr(c[0]), EditorTool.Tool.CABLE, c[1], c[2], true)
+	var wrow: HBoxContainer = HBoxContainer.new()
+	wrow.add_theme_constant_override("separation", 4)
+	box.add_child(wrow)
+	var cy: Label = Label.new()
+	cy.text = "CY"
+	cy.add_theme_font_size_override("font_size", 18)
+	cy.custom_minimum_size = Vector2(34, 0)
+	cy.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	wrow.add_child(cy)
+	for w: Array in WIRE_SWATCHES:
+		_add_swatch(wrow, w[0], w[1], tr(w[2]))
 	box.add_child(HSeparator.new())
 	# clamp meter and delete share the last row so both stay visible without scrolling
 	var row: HBoxContainer = HBoxContainer.new()
@@ -116,6 +139,36 @@ func _add(box: BoxContainer, text: String, t: int, type_id: String, icon: String
 	_entries.append({"tool": t, "type": type_id, "button": b})
 
 
+## A small square button with one coloured wire: picks a single CY conductor as the cable tool.
+func _add_swatch(row: HBoxContainer, type_id: String, col: Color, tip: String) -> void:
+	var b: Button = Button.new()
+	b.custom_minimum_size = Vector2(38, BUTTON_HEIGHT)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.focus_mode = Control.FOCUS_NONE
+	b.tooltip_text = tip
+	var active: StyleBoxFlat = StyleBoxFlat.new()
+	active.bg_color = COL_ACTIVE
+	active.set_corner_radius_all(4)
+	b.add_theme_stylebox_override("disabled", active)
+	var ic: Control = Control.new()
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ic.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ic.draw.connect(func() -> void:
+		var y: float = ic.size.y / 2.0
+		ic.draw_line(Vector2(5, y), Vector2(ic.size.x - 5, y), Color(0.75, 0.76, 0.8), 10.0)  # light rim: black stays visible
+		ic.draw_line(Vector2(6, y), Vector2(ic.size.x - 6, y), col, 7.0)
+		if col == Catalog.COLOR_PE:  # green stripes on the green-yellow wire
+			var x: float = 8.0
+			while x < ic.size.x - 8.0:
+				ic.draw_line(Vector2(x, y), Vector2(x + 4.0, y), Color(0.1, 0.55, 0.2), 7.0)
+				x += 10.0)
+	b.add_child(ic)
+	var index: int = _entries.size()
+	b.pressed.connect(func() -> void: select(index))
+	row.add_child(b)
+	_entries.append({"tool": EditorTool.Tool.CABLE, "type": type_id, "button": b})
+
+
 func _make_button(text: String, icon: String, compact: bool) -> Button:
 	var b: Button = Button.new()
 	b.text = text
@@ -176,10 +229,12 @@ func _draw_icon(ic: Control, icon: String) -> void:
 			ic.draw_line(c + Vector2(-10, 10), c + Vector2(10, -10), Color(1.0, 0.35, 0.3), 4.0, true)
 		"clamp":
 			draw_clamp_icon(ic, c, 1.0)
-		"cable3", "cable4":
+		"cable3", "cable4", "cable3o":
 			var cores: Array[Color] = [Catalog.COLOR_PE, Catalog.COLOR_L, Catalog.COLOR_N]
 			if icon == "cable4":
 				cores = [Catalog.COLOR_PE, Catalog.COLOR_L, Catalog.COLOR_BLACK, Catalog.COLOR_GREY]
+			elif icon == "cable3o":
+				cores = [Catalog.COLOR_L, Catalog.COLOR_BLACK, Catalog.COLOR_GREY]
 			var y0: float = c.y - (cores.size() - 1) * 2.5
 			for i: int in cores.size():
 				ic.draw_line(Vector2(4, y0 + i * 5.0), Vector2(ic.size.x - 4, y0 + i * 5.0), cores[i], 4.0)
