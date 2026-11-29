@@ -4,6 +4,7 @@ extends HBoxContainer
 signal new_requested
 signal open_requested
 signal save_requested
+signal menu_requested
 
 const BUTTON_HEIGHT: int = 48
 
@@ -16,6 +17,10 @@ var _plan_button: Button
 func setup(ctl_: EditorController) -> void:
 	ctl = ctl_
 	add_theme_constant_override("separation", 4)
+	_action(tr("☰ Menu"), func() -> void: menu_requested.emit())
+	var gap0: Control = Control.new()
+	gap0.custom_minimum_size = Vector2(16, 0)
+	add_child(gap0)
 	_action(tr("Nová"), func() -> void: new_requested.emit())
 	_action(tr("Otevřít…"), func() -> void: open_requested.emit())
 	_action(tr("Uložit…"), func() -> void: save_requested.emit())

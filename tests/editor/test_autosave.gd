@@ -49,7 +49,7 @@ func test_restore_autosave_roundtrip() -> void:
 	var id: String = AcceptanceBuilder.new(ctl).place("socket", Vector2(1.0, 0.0))
 	assert_true(ctl.save_to(p))
 	var fresh: EditorController = _ctl()
-	fresh.restore_autosave(p)
+	assert_true(fresh.restore_autosave(p), "restore reports success")
 	assert_true(fresh.inst.devices.has(id), "device restored")
 	assert_true(not fresh.can_undo(), "restore is not undoable")
 	assert_true(not fresh.can_redo())
@@ -64,7 +64,7 @@ func test_restore_corrupt_autosave() -> void:
 	f.close()
 	var ctl: EditorController = _ctl()
 	AcceptanceBuilder.new(ctl).place("socket", Vector2(1.0, 0.0))
-	ctl.restore_autosave(p)
+	assert_true(not ctl.restore_autosave(p), "corrupt file reports failure")
 	assert_eq(ctl.inst.devices.size(), 1, "only the panel")
 	assert_true(ctl.message.contains("poškozené"), ctl.message)
 	assert_true(not ctl.can_undo())
@@ -74,7 +74,7 @@ func test_restore_corrupt_autosave() -> void:
 
 func test_restore_missing_autosave() -> void:
 	var ctl: EditorController = _ctl()
-	ctl.restore_autosave(_path("missing"))
+	assert_true(not ctl.restore_autosave(_path("missing")), "missing file reports failure")
 	assert_eq(ctl.inst.devices.size(), 1)
 	assert_eq(ctl.message, "")
 

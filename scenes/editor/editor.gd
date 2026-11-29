@@ -8,6 +8,7 @@ const Inspector := preload("res://scenes/editor/inspector.gd")
 const TopBar := preload("res://scenes/editor/top_bar.gd")
 const BottomBar := preload("res://scenes/editor/bottom_bar.gd")
 const DetailView := preload("res://scenes/editor/detail_view.gd")
+const MainMenu := preload("res://scenes/editor/main_menu.gd")
 const UI_FONT_SIZE: int = 22
 const GAP: int = 8
 const DEMO_TICKS: int = 5
@@ -35,6 +36,7 @@ var _shock_tween: Tween = null
 var _shot_mode: bool = false  # screenshot run: never reads or writes the autosave
 var _dialog: FileDialog
 var _picker: Control  # modal map picker for "Nová"
+var menu: MainMenu  # title screen; the simulation stands still while it is open
 const PICKER_BUTTON_H: int = 72
 const PICKER_FONT_SIZE: int = 26
 const MAP_CHOICES: Array = [
@@ -49,10 +51,13 @@ func _ready() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var shot: int = args.find("--shot")
 	_shot_mode = shot >= 0
+	var restored: bool = false
 	if not _shot_mode:
 		get_tree().set_auto_accept_quit(false)
-		ctl.restore_autosave(EditorController.AUTOSAVE_PATH)
+		restored = ctl.restore_autosave(EditorController.AUTOSAVE_PATH)
 	_build_ui()
+	if not _shot_mode:
+		_show_menu(restored)
 	if shot >= 0 and shot + 1 < args.size():
 		var shot_name: String = args[shot + 1]
 		detail.hover_enabled = false
@@ -82,6 +87,8 @@ func _ready() -> void:
 			_choose_map(FloorPlan.PLAN_EMPTY)
 		elif shot_name == "plan_paint":
 			_build_plan_paint()
+		elif shot_name == "main_menu":
+			_show_menu(true)
 		elif shot_name == "flat_2kk":
 			_choose_map(FloorPlan.PLAN_FLAT)
 		_take_screenshot_and_quit(shot_name)
@@ -108,6 +115,7 @@ func _build_ui() -> void:
 	top_bar.new_requested.connect(_new)
 	top_bar.open_requested.connect(_open)
 	top_bar.save_requested.connect(_save)
+	top_bar.menu_requested.connect(func() -> void: _show_menu(true))
 	middle = HBoxContainer.new()
 	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	middle.add_theme_constant_override("separation", GAP)
@@ -158,12 +166,20 @@ func _build_ui() -> void:
 	_dialog.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
 	_dialog.file_selected.connect(_on_file_selected)
 	add_child(_dialog)
-	_build_picker()
+	menu = MainMenu.new()
+	menu.visible = false
+	menu.continue_requested.connect(func() -> void: menu.visible = false)
+	menu.new_requested.connect(_new)
+	menu.open_requested.connect(_open)
+	menu.quit_requested.connect(_quit)
+	add_child(menu)
+	_build_picker()  # after the menu: "Nová stavba" opens the picker on top of it
 	_refresh()
 
 
 func _process(delta: float) -> void:
-	ctl.tick(delta)
+	if not menu.visible:
+		ctl.tick(delta)
 	if not _shot_mode:
 		ctl.autosave_tick(delta, EditorController.AUTOSAVE_PATH)
 	_refresh()
@@ -171,9 +187,24 @@ func _process(delta: float) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and not _shot_mode:
+		_quit()
+
+
+## Saves the build to the autosave and closes the game (window close and menu "Konec").
+func _quit() -> void:
+	if not _shot_mode:
 		ctl.checkpoint()
 		ctl.autosave_force(EditorController.AUTOSAVE_PATH)
-		get_tree().quit()
+	get_tree().quit()
+
+
+func _show_menu(can_continue: bool) -> void:
+	var note: String = tr("Stavba se ukládá sama.")
+	var count: int = ctl.inst.devices.size() - 1  # without the panel
+	if can_continue and count > 0:
+		var word: String = tr("prvek") if count == 1 else (tr("prvky") if count <= 4 else tr("prvků"))
+		note = tr("Rozdělaná stavba: %d %s. Ukládá se sama.") % [count, word]
+	menu.open(can_continue, note)
 
 
 func _new() -> void:
@@ -231,6 +262,7 @@ func _picker_button(box: VBoxContainer, text: String, on_press: Callable) -> voi
 
 func _choose_map(plan_id: String) -> void:
 	_picker.visible = false
+	menu.visible = false
 	ctl.new_installation(plan_id)
 	plan.fit()
 	_refresh()
@@ -250,7 +282,11 @@ func _save() -> void:
 
 func _on_file_selected(path: String) -> void:
 	if _dialog.file_mode == FileDialog.FILE_MODE_OPEN_FILE:
-		ctl.load_from(path)
+		if ctl.load_from(path):
+			menu.visible = false
+			plan.fit()
+		elif menu.visible:
+			menu.set_note(ctl.message)  # the bottom bar is hidden behind the menu
 	else:
 		ctl.save_to(path if path.get_extension() == SaveFile.EXTENSION else path + "." + SaveFile.EXTENSION)
 
@@ -306,6 +342,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _picker.visible:
 		if k.pressed and k.keycode == KEY_ESCAPE:
 			_picker.visible = false
+		get_viewport().set_input_as_handled()
+		return
+	if menu.visible:
+		# only Esc (back to the build) and ⌘N / ⌘O work here; nothing may act behind the menu
+		if k.pressed and k.keycode == KEY_ESCAPE and menu.can_continue():
+			menu.visible = false
+		elif k.pressed and k.is_command_or_control_pressed() and k.keycode in [KEY_N, KEY_O]:
+			_command_key(k)
 		get_viewport().set_input_as_handled()
 		return
 	if k.keycode == KEY_SPACE:

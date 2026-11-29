@@ -496,10 +496,12 @@ func autosave_force(path: String) -> void:
 
 
 ## Startup: continues the autosaved installation when there is one. The restore is not undoable.
-func restore_autosave(path: String) -> void:
+## Returns true when a saved installation was loaded (the main menu then offers "Pokračovat").
+func restore_autosave(path: String) -> bool:
 	if not FileAccess.file_exists(path):
-		return
-	if load_from(path):
+		return false
+	var loaded: bool = load_from(path)
+	if loaded:
 		message = tr("Pokračuješ v uložené stavbě.")
 	else:
 		# keep the bad file for inspection: the first edit would autosave over it
@@ -517,6 +519,7 @@ func restore_autosave(path: String) -> void:
 	_autosave_seen_sig = _autosave_sig
 	_autosave_seen_state = state_signature()
 	_autosave_kwh = meter_kwh
+	return loaded
 
 
 func new_installation(plan_id: String = FloorPlan.PLAN_KITCHEN) -> void:
