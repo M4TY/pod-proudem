@@ -14,6 +14,15 @@ const CABLE_T: float = 0.03  # m, cable trace height / width off the wall
 const LIGHT_Y: float = 2.5
 const LIGHT_RANGE: float = 4.5
 const LIGHT_ENERGY: float = 2.0
+const PITCH_DEG: float = 35.0  # camera looks down this much
+const CAM_DISTANCE: float = 40.0  # m; orthographic, so it only has to stay outside the house
+const ZOOM_MIN: float = 3.0  # m of view height
+const ZOOM_MAX: float = 40.0
+const ZOOM_STEP: float = 1.15
+const PAN_GESTURE_SPEED: float = 0.02  # m per trackpad pan unit at view height 10 m
+const BUTTON_PX: int = 64
+const LABEL_SIZE: int = 26
+const HELP_SIZE: int = 20
 
 var ctl: EditorController
 var viewport: SubViewport
@@ -26,6 +35,11 @@ var _lights: Dictionary = {}  # id -> OmniLight3D
 var _shades: Dictionary = {}  # id -> StandardMaterial3D of the shade
 var _cables: Dictionary = {}  # cable id -> StandardMaterial3D shared by its segments
 var _view_dir: Vector2 = Vector2(-0.70710678, -0.70710678)
+var yaw_step: int = 0  # camera stands in the south-east (0), turned by 90° per step
+var _target: Vector3 = Vector3.ZERO  # point the camera looks at
+var _panning: bool = false
+var _hover: String = ""  # device under the mouse
+var _name_label: Label
 
 
 func setup(ctl_: EditorController) -> void:
@@ -56,6 +70,160 @@ func setup(ctl_: EditorController) -> void:
 	viewport.add_child(camera)
 	_house = Node3D.new()
 	viewport.add_child(_house)
+	_build_overlay()
+	_place_camera()
+
+
+## Rotation buttons and the help line in the bottom-left corner, the hovered device name on top.
+func _build_overlay() -> void:
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
+	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	add_child(box)
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	box.add_child(row)
+	for spec: Array in [["rotate_left", -1, tr("Otočit doleva (Q)")], ["rotate_right", 1, tr("Otočit doprava (E)")]]:
+		var b: Button = Button.new()
+		Icons.set_button(b, spec[0], 40)
+		b.custom_minimum_size = Vector2(BUTTON_PX, BUTTON_PX)
+		b.focus_mode = Control.FOCUS_NONE
+		b.tooltip_text = spec[2]
+		var dir: int = spec[1]
+		b.pressed.connect(func() -> void: rotate_view(dir))
+		row.add_child(b)
+	var help: Label = Label.new()
+	help.text = tr("Klik = vypínač / spotřebič / detail krabice · Q / E = otočit · kolečko = zoom · pravé tlačítko = posun")
+	help.add_theme_font_size_override("font_size", HELP_SIZE)
+	help.add_theme_color_override("font_color", Color(0.85, 0.87, 0.9))
+	help.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	help.add_theme_constant_override("outline_size", 4)
+	box.add_child(help)
+	_name_label = Label.new()
+	_name_label.add_theme_font_size_override("font_size", LABEL_SIZE)
+	_name_label.add_theme_color_override("font_color", Color.WHITE)
+	_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_name_label.add_theme_constant_override("outline_size", 6)
+	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_name_label.visible = false
+	add_child(_name_label)
+
+
+## Horizontal direction the camera looks in.
+func view_dir() -> Vector2:
+	return Vector2(-1, -1).normalized().rotated(yaw_step * PI / 2.0)
+
+
+func rotate_view(dir: int) -> void:
+	yaw_step = posmod(yaw_step + dir, 4)
+	_place_camera()
+	set_front_walls(view_dir())
+
+
+## Centres the camera on the house and zooms so all of it fits with a metre to spare.
+func fit() -> void:
+	var r: Rect2 = Rect2()
+	var first: bool = true
+	for room: Dictionary in ctl.inst.plan.rooms:
+		r = room["rect"] if first else r.merge(room["rect"])
+		first = false
+	for id: String in ctl.inst.devices:
+		var p: Vector2 = (ctl.inst.devices[id] as PlacedDevice).position
+		r = Rect2(p, Vector2.ZERO) if first else r.expand(p)
+		first = false
+	_target = Vector3(r.get_center().x, 1.0, r.get_center().y)
+	var aspect: float = size.x / size.y if size.y > 0.0 else 1.6
+	camera.size = clampf(maxf(r.size.length() * 0.75, r.size.length() / aspect) + 2.0, ZOOM_MIN, ZOOM_MAX)
+	_place_camera()
+
+
+func _place_camera() -> void:
+	var vd: Vector2 = view_dir()
+	var pitch: float = deg_to_rad(PITCH_DEG)
+	var back: Vector3 = Vector3(-vd.x * cos(pitch), sin(pitch), -vd.y * cos(pitch))
+	var pos: Vector3 = _target + back * CAM_DISTANCE
+	camera.transform = Transform3D(Basis.looking_at(_target - pos, Vector3.UP), pos)
+	camera.near = 0.1
+	camera.far = CAM_DISTANCE * 3.0
+
+
+# ---- input ----
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var mm: InputEventMouseMotion = event
+		if _panning:
+			_pan(mm.relative)
+		_update_hover(mm.position)
+		accept_event()
+	elif event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		match mb.button_index:
+			MOUSE_BUTTON_WHEEL_UP:
+				if mb.pressed:
+					_zoom(1.0 / ZOOM_STEP)
+			MOUSE_BUTTON_WHEEL_DOWN:
+				if mb.pressed:
+					_zoom(ZOOM_STEP)
+			MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE:
+				_panning = mb.pressed
+			MOUSE_BUTTON_LEFT:
+				if mb.pressed:
+					click(mb.position)
+		accept_event()
+	elif event is InputEventMagnifyGesture:
+		_zoom(1.0 / (event as InputEventMagnifyGesture).factor)
+		accept_event()
+	elif event is InputEventPanGesture:
+		_pan(-(event as InputEventPanGesture).delta * PAN_GESTURE_SPEED * camera.size * 10.0 / maxf(size.y, 1.0) * 60.0)
+		accept_event()
+
+
+## Click at a screen position: a switch or socket is used, a panel or junction box opens its detail.
+func click(screen_pos: Vector2) -> void:
+	var hit: Dictionary = _pick(screen_pos)
+	if hit.is_empty():
+		return
+	var id: String = hit["device"]
+	var type_id: String = (ctl.inst.devices[id] as PlacedDevice).type_id
+	if type_id == "panel" or type_id == "junction_box":
+		ctl.open_detail(id)
+	else:
+		ctl.use_device(id, int(hit["index"]))
+
+
+func _pick(screen_pos: Vector2) -> Dictionary:
+	if not camera.is_inside_tree():
+		return {}
+	return HouseGeometry.pick(ctl.inst, camera.project_ray_origin(screen_pos), camera.project_ray_normal(screen_pos))
+
+
+func _update_hover(screen_pos: Vector2) -> void:
+	var hit: Dictionary = _pick(screen_pos)
+	_hover = str(hit.get("device", ""))
+	_name_label.visible = not _hover.is_empty()
+	if _hover.is_empty():
+		mouse_default_cursor_shape = Control.CURSOR_ARROW
+		return
+	_name_label.text = tr("Rozvodnice") if _hover == Installation.PANEL_ID else CircuitBuilder.display_name(ctl.inst, _hover)
+	_name_label.reset_size()
+	_name_label.position = screen_pos + Vector2(18.0, -_name_label.size.y - 8.0)
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+
+func _zoom(factor: float) -> void:
+	camera.size = clampf(camera.size * factor, ZOOM_MIN, ZOOM_MAX)
+
+
+## Moves the looked-at point so the scene follows the mouse (relative: screen pixels).
+func _pan(relative: Vector2) -> void:
+	var per_px: float = camera.size / maxf(size.y, 1.0)
+	var right: Vector3 = camera.transform.basis.x
+	var fwd: Vector3 = Vector3(view_dir().x, 0.0, view_dir().y)
+	var pitch: float = deg_to_rad(PITCH_DEG)
+	_target += (-right * relative.x + fwd * relative.y / sin(pitch)) * per_px
+	_place_camera()
 
 
 ## Rebuilds the scene when the model or the floor plan changed, then copies the live state.
@@ -134,7 +302,7 @@ func rebuild() -> void:
 			seg.material_override = mat
 			seg.position = (pts[i - 1] + pts[i]) / 2.0
 			_house.add_child(seg)
-	set_front_walls(_view_dir)
+	set_front_walls(view_dir())
 
 
 ## Size of the box drawing one cable segment: thin, but through the wall when it runs on one.
@@ -156,10 +324,10 @@ func _segment_size(p: Vector3, q: Vector3) -> Vector3:
 
 
 ## Walls facing the camera become see-through (and cast no shadow); the others are solid.
-func set_front_walls(view_dir: Vector2) -> void:
-	_view_dir = view_dir
+func set_front_walls(dir: Vector2) -> void:
+	_view_dir = dir
 	for w: Dictionary in _walls:
-		var front: bool = HouseGeometry.is_front_wall(ctl.inst.plan, w["a"], w["b"], view_dir)
+		var front: bool = HouseGeometry.is_front_wall(ctl.inst.plan, w["a"], w["b"], dir)
 		var mat: StandardMaterial3D = w["mat"]
 		mat.albedo_color.a = FRONT_WALL_ALPHA if front else 1.0
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if front else BaseMaterial3D.TRANSPARENCY_DISABLED
