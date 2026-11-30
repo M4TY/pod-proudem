@@ -35,6 +35,8 @@ var _lights: Dictionary = {}  # id -> OmniLight3D
 var _shades: Dictionary = {}  # id -> StandardMaterial3D of the shade
 var _cables: Dictionary = {}  # cable id -> StandardMaterial3D shared by its segments
 var _cable_nodes: Dictionary = {}  # cable id -> Array[MeshInstance3D], its drawn segments
+var show_cables: bool = false  # cable x-ray: all cables shown through walls and ceiling
+var _cables_button: Button
 var _view_dir: Vector2 = Vector2(-0.70710678, -0.70710678)
 var yaw_step: int = 0  # camera stands in the south-east (0), turned by 90° per step
 var _target: Vector3 = Vector3.ZERO  # point the camera looks at
@@ -94,8 +96,21 @@ func _build_overlay() -> void:
 		var dir: int = spec[1]
 		b.pressed.connect(func() -> void: rotate_view(dir))
 		row.add_child(b)
+	_cables_button = Button.new()
+	_cables_button.text = " " + tr("Kabely") + " "
+	_cables_button.toggle_mode = true
+	_cables_button.custom_minimum_size = Vector2(0, BUTTON_PX)
+	_cables_button.focus_mode = Control.FOCUS_NONE
+	_cables_button.tooltip_text = tr("Ukázat všechny kabely skrz zdi a strop (K)")
+	var on_style: StyleBoxFlat = StyleBoxFlat.new()
+	on_style.bg_color = Color(0.13, 0.42, 0.85)
+	on_style.set_corner_radius_all(4)
+	for st: String in ["pressed", "hover_pressed"]:
+		_cables_button.add_theme_stylebox_override(st, on_style)
+	_cables_button.toggled.connect(set_show_cables)
+	row.add_child(_cables_button)
 	var help: Label = Label.new()
-	help.text = tr("Klik = vypínač / spotřebič / detail krabice · Q / E = otočit · kolečko = zoom · pravé tlačítko = posun")
+	help.text = tr("Klik = vypínač / spotřebič / detail krabice · K = kabely · Q / E = otočit · kolečko = zoom · pravé tlačítko = posun")
 	help.add_theme_font_size_override("font_size", HELP_SIZE)
 	help.add_theme_color_override("font_color", Color(0.85, 0.87, 0.9))
 	help.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
@@ -299,6 +314,8 @@ func rebuild() -> void:
 	for cid: String in ctl.inst.cables:
 		var mat: StandardMaterial3D = StandardMaterial3D.new()
 		mat.roughness = 0.5
+		mat.no_depth_test = show_cables
+		mat.render_priority = 1 if show_cables else 0
 		_cables[cid] = mat
 		_cable_nodes[cid] = [] as Array[MeshInstance3D]
 		var pts: PackedVector3Array = HouseGeometry.cable_polyline(ctl.inst, cid)
@@ -307,30 +324,39 @@ func rebuild() -> void:
 	set_front_walls(view_dir())
 
 
-## One cable segment as a thin bar along p-q (any direction, diagonals too). On a wall it is drawn
-## twice, once on each wall face, so it shows from both rooms and through a see-through front wall.
+## One cable segment as a thin bar along p-q (any direction, diagonals too), on the wall centre
+## line: a solid wall hides it, a see-through front wall shows it. A segment that runs off the walls
+## (across the ceiling) is hidden unless the cable x-ray is on.
 func _add_cable_segment(cid: String, p: Vector3, q: Vector3, mat: StandardMaterial3D) -> void:
 	var d: Vector3 = q - p
 	var up: Vector3 = Vector3.FORWARD if absf(d.normalized().y) > 0.99 else Vector3.UP
-	var basis: Basis = Basis.looking_at(d, up)  # local -z runs from p to q
 	var mid: Vector3 = (p + q) / 2.0
-	var axis: Vector2 = ctl.inst.plan.wall_axis_at(Vector2(mid.x, mid.z))
-	var off: float = FloorPlan.WALL_THICKNESS / 2.0 + CABLE_T / 2.0
-	var offsets: Array[Vector3] = [Vector3.ZERO]
-	if axis == Vector2.RIGHT:
-		offsets = [Vector3(0, 0, off), Vector3(0, 0, -off)]
-	elif axis == Vector2.DOWN:
-		offsets = [Vector3(off, 0, 0), Vector3(-off, 0, 0)]
-	for o: Vector3 in offsets:
-		var seg: MeshInstance3D = MeshInstance3D.new()
-		var bm: BoxMesh = BoxMesh.new()
-		bm.size = Vector3(CABLE_T, CABLE_T, d.length() + CABLE_T)
-		seg.mesh = bm
-		seg.material_override = mat
-		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		seg.transform = Transform3D(basis, mid + o)
-		_house.add_child(seg)
-		(_cable_nodes[cid] as Array).append(seg)
+	var seg: MeshInstance3D = MeshInstance3D.new()
+	var bm: BoxMesh = BoxMesh.new()
+	bm.size = Vector3(CABLE_T, CABLE_T, d.length() + CABLE_T)
+	seg.mesh = bm
+	seg.material_override = mat
+	seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	seg.transform = Transform3D(Basis.looking_at(d, up), mid)
+	var in_wall: bool = ctl.inst.plan.wall_axis_at(Vector2(p.x, p.z)) != Vector2.ZERO \
+		and ctl.inst.plan.wall_axis_at(Vector2(q.x, q.z)) != Vector2.ZERO \
+		and ctl.inst.plan.wall_axis_at(Vector2(mid.x, mid.z)) != Vector2.ZERO
+	seg.set_meta("in_wall", in_wall)
+	seg.visible = in_wall or show_cables
+	_house.add_child(seg)
+	(_cable_nodes[cid] as Array).append(seg)
+
+
+## Cable x-ray: every cable drawn through walls and ceiling, so a circuit can be followed.
+func set_show_cables(on: bool) -> void:
+	show_cables = on
+	for cid: String in _cable_nodes:
+		(_cables[cid] as StandardMaterial3D).no_depth_test = on
+		(_cables[cid] as StandardMaterial3D).render_priority = 1 if on else 0
+		for seg: MeshInstance3D in _cable_nodes[cid]:
+			seg.visible = on or bool(seg.get_meta("in_wall"))
+	if _cables_button != null:
+		_cables_button.set_pressed_no_signal(on)
 
 
 ## Walls facing the camera become see-through; the others are solid. Shadows never change.

@@ -594,6 +594,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				house.rotate_view(-1)
 			KEY_E:
 				house.rotate_view(1)
+			KEY_K:
+				house.set_show_cables(not house.show_cables)
 			_:
 				return
 		get_viewport().set_input_as_handled()

@@ -96,3 +96,29 @@ func test_diagonal_cable_segment_joins_its_ends() -> void:
 			near2 = near2 or Vector2(e2.x - p.x, e2.z - p.z).length() < 0.11 and absf(e2.y - p.y) < 1e-3
 		assert_true(near1 and near2, "segment ends sit on route points: %s %s" % [e1, e2])
 	v.free()
+
+
+## Cables are hidden in the walls: no trace sticks out of a wall face, ceiling runs are hidden,
+## and the "Kabely" x-ray shows every segment through the walls.
+func test_cables_hidden_in_walls() -> void:
+	var ctl: EditorController = EditorController.new(Installation.new_default())
+	var s: String = ctl.inst.add_device("socket", Vector2(5.5, 1.0))
+	var l: String = ctl.inst.add_device("light", Vector2(4.75, 2.5))
+	var c1: String = ctl.inst.add_cable("cyky_3x2_5", Installation.PANEL_ID, s, PackedVector2Array())
+	var c2: String = ctl.inst.add_cable("cyky_3x1_5", Installation.PANEL_ID, l, PackedVector2Array())
+	var v: HouseView = _view(ctl)
+	var half_wall: float = FloorPlan.WALL_THICKNESS / 2.0
+	for seg: MeshInstance3D in v.cable_segments(c1):
+		var aabb: AABB = seg.transform * seg.mesh.get_aabb()
+		assert_true(aabb.position.x >= 5.5 - half_wall - 1e-4 and aabb.end.x <= 5.5 + half_wall + 1e-4,
+			"wall cable stays inside the wall: %s" % aabb)
+		assert_true(seg.visible)
+	var hidden: int = 0
+	for seg: MeshInstance3D in v.cable_segments(c2):
+		hidden += 0 if seg.visible else 1
+	assert_true(hidden > 0, "the run across the ceiling to the light is hidden")
+	v.set_show_cables(true)
+	for seg: MeshInstance3D in v.cable_segments(c2):
+		assert_true(seg.visible, "x-ray shows every segment")
+		assert_true((seg.material_override as StandardMaterial3D).no_depth_test, "drawn through walls")
+	v.free()
