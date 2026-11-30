@@ -41,7 +41,7 @@ var show_cables: bool = false  # cable x-ray: all cables shown through walls and
 var _cables_button: Button
 var _view_dir: Vector2 = Vector2(-0.70710678, -0.70710678)
 var yaw_deg: float = 0.0  # camera turn around the house, 0 = standing in the south-east; [0, 360)
-var _rotating: bool = false  # left button held on empty space: dragging turns the house
+var _rotating: bool = false  # right button held: dragging turns the house
 var _yaw_tween: Tween = null
 var _target: Vector3 = Vector3.ZERO  # point the camera looks at
 var _panning: bool = false
@@ -114,7 +114,7 @@ func _build_overlay() -> void:
 	_cables_button.toggled.connect(set_show_cables)
 	row.add_child(_cables_button)
 	var help: Label = Label.new()
-	help.text = tr("Klik = vypínač / spotřebič / detail krabice · táhni = otáčet · Q / E = o 90° · K = kabely · kolečko = zoom · pravé tlačítko = posun")
+	help.text = tr("Klik = vypínač / spotřebič / detail krabice · pravé tlačítko = otáčet · Q / E = o 90° · táhni = posun · kolečko = zoom · K = kabely")
 	help.add_theme_font_size_override("font_size", HELP_SIZE)
 	help.add_theme_color_override("font_color", Color(0.85, 0.87, 0.9))
 	help.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
@@ -204,12 +204,14 @@ func _gui_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_WHEEL_DOWN:
 				if mb.pressed:
 					_zoom(ZOOM_STEP)
-			MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE:
+			MOUSE_BUTTON_RIGHT:
+				_rotating = mb.pressed
+			MOUSE_BUTTON_MIDDLE:
 				_panning = mb.pressed
 			MOUSE_BUTTON_LEFT:
-				# on a device: use it; on empty space: hold and drag to turn the house
-				_rotating = mb.pressed and _pick(mb.position).is_empty()
-				if mb.pressed and not _rotating:
+				# on a device: use it; on empty space: hold and drag to move the view
+				_panning = mb.pressed and _pick(mb.position).is_empty()
+				if mb.pressed and not _panning:
 					click(mb.position)
 		accept_event()
 	elif event is InputEventMagnifyGesture:
