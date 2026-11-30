@@ -32,12 +32,12 @@
 ## What you do
 
 - 🏠 **Plan the wiring** on a floor plan: sockets (also outdoor IP44), switches (Czech types 1, 5, 6, 7), push-buttons, lights, a boiler, junction boxes and CYKY cables from 3×1.5 to 3×10 mm².
-- 🔌 **Connect every single conductor.** Join wires with WAGO connectors inside junction boxes. Fill the DIN rail in the consumer unit with a main switch, an RCD, B/C breakers, RCBOs, a surge protection device, a staircase timer, an impulse relay, a contactor and an HDO (ripple-control) receiver.
+- 🔌 **Connect every single conductor.** Join wires with WAGO connectors inside junction boxes. Fill the DIN rail in the consumer unit with a main switch, an RCD, B/C breakers, RCBOs, a surge protection device, a staircase timer, an impulse relay, a contactor and an HDO (ripple-control) receiver. There can be more than one panel: the main one and sub-panels.
 - ⚡ **Switch the power on.** A real engineering simulation: currents, voltage drop, breaker trip curves, RCD residual current, cable heating.
 - 🧪 **Test it like an inspector:** voltage tester, two-pole tester, multimeter, ohmmeter, clamp meter and an installation tester (loop impedance, insulation resistance, RCD test).
 - 💥 **Mistakes have consequences.** A short trips the breaker, a leak trips the RCD, an overloaded cable heats up. Working on a live circuit gives you a shock. "Why doesn't it work?" explains the cause.
 - 🧊 **Walk around the house in 3D.** An isometric view with see-through front walls, glowing lamps and cables hidden inside the walls. Switches and appliances work right in the 3D view.
-- 📋 **Take jobs, chapter by chapter.** Chapter 1 has six jobs in a kitchen and a flat. Chapter 2 sends you to a garage with a workshop: an outdoor socket, a long feed across the yard with voltage drop, a boiler, a surge protection device and push-button lights on a staircase timer and an impulse relay, and a boiler on the night tariff through a contactor and an HDO receiver, each together with a fault someone else left behind. Jobs are rated with stars and check both function and safety.
+- 📋 **Take jobs, chapter by chapter.** Chapter 1 has six jobs in a kitchen and a flat. Chapter 2 sends you to a garage with a workshop: an outdoor socket, a long feed across the yard with voltage drop, a boiler, a surge protection device and push-button lights on a staircase timer and an impulse relay, and a boiler on the night tariff through a contactor and an HDO receiver, and finally a garden cabin with its own sub-panel, each together with a fault someone else left behind. Jobs are rated with stars and check both function and safety.
 - 💾 **Save your builds** as `.elektro` files. Autosave, undo/redo (⌘Z) and an energy meter that counts kWh and Czech crowns.
 
 ## Screenshots

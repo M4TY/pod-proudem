@@ -194,6 +194,13 @@ func _ready() -> void:
 			for jid: String in JobCatalog.chapters()[0]["jobs"]:
 				progress.record(jid, 2)
 			_show_job_list()
+		elif shot_name == "job_cabin" or shot_name == "subpanel_detail":  # the cabin job; its sub-panel detail
+			_start_job("cabin")
+			if shot_name == "subpanel_detail":
+				for did: String in ctl.inst.devices:
+					if (ctl.inst.devices[did] as PlacedDevice).type_id == "subpanel":
+						ctl.open_detail(did)
+				_refresh()
 		elif shot_name == "job_workshop":  # a chapter 2 job on the garage map
 			_start_job("workshop")
 		elif shot_name == "job_panel":

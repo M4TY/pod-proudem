@@ -4,7 +4,7 @@ extends Control
 
 const MeterDisplay := preload("res://scenes/editor/meter_display.gd")
 const PX_PER_M: float = 120.0
-const ZOOM_MIN: float = 0.5
+const ZOOM_MIN: float = 0.25  # the garage and cabin maps (26–33 m) must fit a 1600 px window
 const ZOOM_MAX: float = 4.0
 const ZOOM_STEP: float = 1.15
 const PAN_GESTURE_SPEED: float = 20.0  # px per trackpad pan-gesture unit
