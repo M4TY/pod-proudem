@@ -32,7 +32,6 @@ const DETAIL_MODE_KEYS: Dictionary = {
 var ctl: EditorController
 var plan: PlanView
 var house: HouseView  # 3D view of the house, shown instead of the plan
-var _right: VBoxContainer  # job panel + inspector column, hidden in the 3D view
 var top_bar: TopBar
 var toolbar: Toolbar
 var inspector: Inspector
@@ -194,7 +193,7 @@ func _build_ui() -> void:
 	top_bar.save_requested.connect(_save)
 	top_bar.menu_requested.connect(func() -> void: _show_menu(true))
 	top_bar.mute_requested.connect(func() -> void: sfx.set_muted(not sfx.muted))
-	top_bar.view3d_requested.connect(func() -> void: set_view_3d(not house.visible))
+	top_bar.view3d_requested.connect(func() -> void: set_view_3d(not ctl.view_3d))
 	middle = HBoxContainer.new()
 	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	middle.add_theme_constant_override("separation", GAP)
@@ -227,7 +226,6 @@ func _build_ui() -> void:
 	var right: VBoxContainer = VBoxContainer.new()
 	right.add_theme_constant_override("separation", GAP)
 	middle.add_child(right)
-	_right = right
 	job_panel = JobPanel.new()
 	job_panel.setup(ctl)
 	job_panel.check_requested.connect(func() -> void: _check_job(false))
@@ -292,27 +290,31 @@ func _process(delta: float) -> void:
 		for n: String in ctl.sounds:
 			sfx.play(n)
 	ctl.sounds.clear()
-	if house.visible and not detail.visible:
+	if ctl.view_3d and not detail.visible:
 		house.sync_state()
 	_refresh()
 
 
-## Switches between the floor plan and the 3D view. Building stays in the plan: the tool palette and
-## the inspector hide in 3D, painting rooms ends. A detail opened from 3D returns to 3D.
+## Switches between the floor plan and the 3D view (EditorController.view_3d holds the choice).
 func set_view_3d(on: bool) -> void:
-	if on and ctl.plan_mode:
-		ctl.set_plan_mode(false)
-	if on:
-		ctl.cancel()
+	ctl.set_view_3d(on)
+	_refresh()
+
+
+## Shows the plan or the 3D view as ctl.view_3d says. Building stays in the plan: the tool palette
+## and the inspector hide in 3D; the job panel stays. A detail opened from 3D returns to 3D.
+func _apply_view() -> void:
+	var on: bool = ctl.view_3d
+	if house.visible == on:
+		return
 	house.visible = on
 	plan.visible = not on
 	toolbar.visible = not on
-	_right.visible = not on
+	inspector.visible = not on
 	top_bar.view_3d = on
 	if on:
 		house.sync_state()
 		house.fit.call_deferred()
-	_refresh()
 
 
 func _notification(what: int) -> void:
@@ -500,6 +502,7 @@ func _refresh() -> void:
 	if ctl.last_shock != null:
 		_flash_shock()
 		ctl.clear_shock()
+	_apply_view()
 	detail.refresh()
 	middle.visible = not detail.visible
 	job_panel.refresh()
@@ -579,10 +582,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_refresh()
 		return
 	if k.keycode == KEY_TAB:
-		set_view_3d(not house.visible)
+		set_view_3d(not ctl.view_3d)
 		get_viewport().set_input_as_handled()
 		return
-	if house.visible:
+	if ctl.view_3d:
 		# in 3D only Esc (back to the plan) and Q / E (turn the house) apply
 		match k.keycode:
 			KEY_ESCAPE:

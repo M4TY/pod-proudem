@@ -19,6 +19,7 @@ var place_type: String = ""
 var cable_type: String = ""
 var selected: String = ""
 var plan_mode: bool = false  # floor-plan painting instead of the build tools
+var view_3d: bool = false  # the 3D view is shown instead of the plan (excludes plan_mode)
 var plan_edit: PlanEditController
 var move_from: String = ""  # device picked up by the MOVE tool, "" = none
 var events: Array[SimEvent] = []
@@ -87,6 +88,15 @@ func cancel() -> void:
 	plan_edit.cancel()
 
 
+## Shows the 3D view instead of the plan; floor-plan painting ends and a started cable is dropped.
+func set_view_3d(on: bool) -> void:
+	if on and plan_mode:
+		set_plan_mode(false)
+	if on:
+		cancel()
+	view_3d = on
+
+
 ## Switches between building and floor-plan painting; the build tools are reset. A job keeps its plan.
 func set_plan_mode(on: bool) -> void:
 	if on and not job_id.is_empty():
@@ -94,6 +104,8 @@ func set_plan_mode(on: bool) -> void:
 		return
 	set_tool(EditorTool.Tool.HAND)
 	plan_mode = on
+	if on:
+		view_3d = false
 	plan_edit.set_tool(PlanEditController.PlanTool.ROOM)
 	selected = ""
 	if on:

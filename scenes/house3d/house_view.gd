@@ -34,6 +34,7 @@ var _devices: Dictionary = {}  # id -> Node3D
 var _lights: Dictionary = {}  # id -> OmniLight3D
 var _shades: Dictionary = {}  # id -> StandardMaterial3D of the shade
 var _cables: Dictionary = {}  # cable id -> StandardMaterial3D shared by its segments
+var _cable_nodes: Dictionary = {}  # cable id -> Array[MeshInstance3D], its drawn segments
 var _view_dir: Vector2 = Vector2(-0.70710678, -0.70710678)
 var yaw_step: int = 0  # camera stands in the south-east (0), turned by 90° per step
 var _target: Vector3 = Vector3.ZERO  # point the camera looks at
@@ -261,6 +262,7 @@ func rebuild() -> void:
 	_lights.clear()
 	_shades.clear()
 	_cables.clear()
+	_cable_nodes.clear()
 	var plan: FloorPlan = ctl.inst.plan
 	_add_box(_house, Vector3(0, -0.06, 0), Vector3(200, 0.1, 200), COL_GROUND)
 	for r: Dictionary in plan.rooms:
@@ -298,23 +300,19 @@ func rebuild() -> void:
 		var mat: StandardMaterial3D = StandardMaterial3D.new()
 		mat.roughness = 0.5
 		_cables[cid] = mat
+		_cable_nodes[cid] = [] as Array[MeshInstance3D]
 		var pts: PackedVector3Array = HouseGeometry.cable_polyline(ctl.inst, cid)
 		for i: int in range(1, pts.size()):
-			_add_cable_segment(pts[i - 1], pts[i], mat)
+			_add_cable_segment(cid, pts[i - 1], pts[i], mat)
 	set_front_walls(view_dir())
 
 
-## One cable segment as a thin bar. On a wall it is drawn twice, once on each wall face, so it
-## shows from both rooms and through a see-through front wall without looking like a beam.
-func _add_cable_segment(p: Vector3, q: Vector3, mat: StandardMaterial3D) -> void:
+## One cable segment as a thin bar along p-q (any direction, diagonals too). On a wall it is drawn
+## twice, once on each wall face, so it shows from both rooms and through a see-through front wall.
+func _add_cable_segment(cid: String, p: Vector3, q: Vector3, mat: StandardMaterial3D) -> void:
 	var d: Vector3 = q - p
-	var size: Vector3 = Vector3(CABLE_T, CABLE_T, CABLE_T)
-	if absf(d.y) > 1e-4:
-		size.y = absf(d.y) + CABLE_T
-	elif absf(d.x) >= absf(d.z):
-		size.x = absf(d.x) + CABLE_T
-	else:
-		size.z = absf(d.z) + CABLE_T
+	var up: Vector3 = Vector3.FORWARD if absf(d.normalized().y) > 0.99 else Vector3.UP
+	var basis: Basis = Basis.looking_at(d, up)  # local -z runs from p to q
 	var mid: Vector3 = (p + q) / 2.0
 	var axis: Vector2 = ctl.inst.plan.wall_axis_at(Vector2(mid.x, mid.z))
 	var off: float = FloorPlan.WALL_THICKNESS / 2.0 + CABLE_T / 2.0
@@ -326,12 +324,13 @@ func _add_cable_segment(p: Vector3, q: Vector3, mat: StandardMaterial3D) -> void
 	for o: Vector3 in offsets:
 		var seg: MeshInstance3D = MeshInstance3D.new()
 		var bm: BoxMesh = BoxMesh.new()
-		bm.size = size
+		bm.size = Vector3(CABLE_T, CABLE_T, d.length() + CABLE_T)
 		seg.mesh = bm
 		seg.material_override = mat
 		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		seg.position = mid + o
+		seg.transform = Transform3D(basis, mid + o)
 		_house.add_child(seg)
+		(_cable_nodes[cid] as Array).append(seg)
 
 
 ## Walls facing the camera become see-through; the others are solid. Shadows never change.
@@ -365,6 +364,10 @@ func wall_nodes() -> Array[MeshInstance3D]:
 	for w: Dictionary in _walls:
 		out.append(w["node"])
 	return out
+
+
+func cable_segments(cid: String) -> Array[MeshInstance3D]:
+	return _cable_nodes.get(cid, [] as Array[MeshInstance3D])
 
 
 func light_nodes() -> Dictionary:

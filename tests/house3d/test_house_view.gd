@@ -73,3 +73,26 @@ func test_front_walls_alpha() -> void:
 	assert_near(v.wall_alpha(Vector2(0, 3.5), Vector2(4, 3.5)), HouseView.FRONT_WALL_ALPHA, 1e-6)
 	assert_near(v.wall_alpha(Vector2(0, 0), Vector2(5.5, 0)), 1.0, 1e-6)
 	v.free()
+
+
+func test_diagonal_cable_segment_joins_its_ends() -> void:
+	var ctl: EditorController = EditorController.new(Installation.new_default())
+	var s: String = ctl.inst.add_device("socket", Vector2(5.5, 1.0))
+	# panel (5.5, 4.0) -> (5.0, 3.3): a diagonal run at the route height
+	var c: String = ctl.inst.add_cable("cyky_3x2_5", Installation.PANEL_ID, s, PackedVector2Array([Vector2(5.0, 3.3)]))
+	var v: HouseView = _view(ctl)
+	var pts: PackedVector3Array = HouseGeometry.cable_polyline(ctl.inst, c)
+	var segs: Array[MeshInstance3D] = v.cable_segments(c)
+	assert_true(segs.size() >= pts.size() - 1)
+	for seg: MeshInstance3D in segs:
+		var half: float = ((seg.mesh as BoxMesh).size.z - HouseView.CABLE_T) / 2.0
+		var e1: Vector3 = seg.transform * Vector3(0, 0, half)
+		var e2: Vector3 = seg.transform * Vector3(0, 0, -half)
+		var near1: bool = false
+		var near2: bool = false
+		for p: Vector3 in pts:
+			# a trace on a wall face sits off the route by half a wall plus half a trace
+			near1 = near1 or Vector2(e1.x - p.x, e1.z - p.z).length() < 0.11 and absf(e1.y - p.y) < 1e-3
+			near2 = near2 or Vector2(e2.x - p.x, e2.z - p.z).length() < 0.11 and absf(e2.y - p.y) < 1e-3
+		assert_true(near1 and near2, "segment ends sit on route points: %s %s" % [e1, e2])
+	v.free()
