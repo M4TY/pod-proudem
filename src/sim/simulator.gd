@@ -45,6 +45,10 @@ static func copy_state(src: Circuit, dst: Circuit) -> void:
 				(e as SwitchElement).state = (old as SwitchElement).state.duplicate()
 		elif e is Load:
 			(e as Load).on = (old as Load).on
+		elif e is Relay:
+			(e as Relay).on = (old as Relay).on
+			(e as Relay).remaining = (old as Relay).remaining
+			(e as Relay).coil_was = (old as Relay).coil_was
 
 
 ## Replaces the circuit, carrying over runtime state of elements with the same id and type. Time is kept.
@@ -128,6 +132,11 @@ func _advance(sub: float, events: Array[SimEvent]) -> void:
 
 func _integrate(dt: float, events: Array[SimEvent]) -> void:
 	time += dt
+	var before: int = _version_sum()
+	for e in circuit.elements:
+		e.advance(dt)
+	if _version_sum() != before:
+		_dirty = true
 	for e in circuit.elements:
 		if e is Breaker:
 			(e as Breaker).advance_heat(dt)
@@ -161,7 +170,7 @@ func _settle(events: Array[SimEvent]) -> void:
 					events.append(SimEvent.make(SimEvent.Type.RCD_TRIP, r.id, r.residual, time))
 					r.trip()
 					changed = true
-		if not changed:
+		if not changed and not _dirty:  # _dirty here: a relay changed its contact in on_solved
 			break
 		_dirty = true
 	if _dirty:
@@ -183,10 +192,11 @@ func _version_sum() -> int:
 
 
 func _solve() -> void:
+	var before: int = _version_sum()
 	solution = MnaSolver.solve(circuit)
-	_dirty = false
 	_last_revision = circuit.revision
 	_last_version_sum = _version_sum()
+	_dirty = _last_version_sum != before  # an element (relay) changed state on this solution
 	if not solution.ok:
 		push_error("Simulator: circuit solve failed (singular or non-finite system); results are not valid, do not treat as dead circuit")
 
