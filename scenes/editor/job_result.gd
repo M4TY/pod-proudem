@@ -59,7 +59,9 @@ func show_result(res: Dictionary, submitted: bool, has_next: bool = true) -> voi
 		var gap: Control = Control.new()
 		gap.custom_minimum_size = Vector2(24, 0)
 		won.add_child(gap)
-		won.add_child(JobUi.label(tr("Vyděláno: %s Kč") % JobUi.money(float(res["earned"])), 32, ACCENT))
+		var earned: Label = JobUi.label(tr("Vyděláno: %s Kč") % JobUi.money(float(res["earned"])), 32, ACCENT)
+		earned.autowrap_mode = TextServer.AUTOWRAP_OFF  # in a row a wrapping label gets no width
+		won.add_child(earned)
 		_box.add_child(won)
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 0)
