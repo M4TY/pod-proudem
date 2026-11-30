@@ -84,11 +84,15 @@ static func _add_panel(c: Circuit, d: PlacedDevice) -> void:
 				for t: String in Catalog.din("rcd")["terminals"]:
 					c.connect_terminals(p + t, id + "." + t)
 			"relay":
-				var timer: bool = str(Catalog.din(dn["type"])["relay"]) == "timer"
-				var rel: Relay = Relay.new(id, Relay.Kind.TIMER if timer else Relay.Kind.IMPULSE)
+				var rk: Relay.Kind = {"timer": Relay.Kind.TIMER, "impulse": Relay.Kind.IMPULSE,
+						"contactor": Relay.Kind.CONTACTOR, "hdo": Relay.Kind.HDO}[str(Catalog.din(dn["type"])["relay"])]
+				var rel: Relay = Relay.new(id, rk)
 				c.add(rel)
-				c.connect_terminals(p + ("3" if timer else "A1_in"), rel.coil_in())
-				c.connect_terminals(p + ("N_in" if timer else "A2"), rel.coil_ref())
+				# panel terminal -> element terminal (the element names its coil and contact ends)
+				var coil_t: String = {Relay.Kind.TIMER: "3", Relay.Kind.HDO: "L_in"}.get(rk, "A1_in")
+				var ref_t: String = "N_in" if rk in [Relay.Kind.TIMER, Relay.Kind.HDO] else "A2"
+				c.connect_terminals(p + coil_t, rel.coil_in())
+				c.connect_terminals(p + ref_t, rel.coil_ref())
 				c.connect_terminals(p + "L_in", rel.contact_in())
 				c.connect_terminals(p + "out", rel.contact_out())
 			"rcbo":

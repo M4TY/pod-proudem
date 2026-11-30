@@ -447,6 +447,9 @@ func _build_menu(d: PlacedDevice) -> void:
 		_menu_button(tr("Svodič přepětí"), func() -> void: dc.add_din("spd"), extra)
 		_menu_button(tr("Automat"), func() -> void: dc.add_din("stair_timer"), extra)
 		_menu_button(tr("Impulzní relé"), func() -> void: dc.add_din("impulse_relay"), extra)
+		var extra2: HBoxContainer = _menu_row()
+		_menu_button(tr("Stykač"), func() -> void: dc.add_din("contactor"), extra2)
+		_menu_button(tr("Přijímač HDO"), func() -> void: dc.add_din("hdo"), extra2)
 		# one row of three jumper buttons: the colour is the wire colour (L brown, N blue, PE green-yellow)
 		var jumpers: HBoxContainer = _menu_row()
 		var jl: Label = Label.new()
@@ -1164,6 +1167,8 @@ func _draw_modules(hov: Dictionary) -> void:
 			rating = "%d A" % int(spec["rating"])
 		elif kind in ["rcd", "rcbo"]:
 			rating = "30 mA"
+		elif kind == "relay" and str(spec["relay"]) == "hdo":
+			rating = tr("signál NT") if bool(ctl.device_state(id).get("low_tariff", false)) else tr("signál VT")
 		elif kind == "relay" and str(spec["relay"]) == "timer":
 			var left: float = float(ctl.device_state(id).get("remaining", 0.0))
 			rating = "%d s" % ceili(left) if left > 0.0 else "%d s" % int(Relay.STAIR_TIME)

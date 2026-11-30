@@ -49,6 +49,7 @@ static func copy_state(src: Circuit, dst: Circuit) -> void:
 			(e as Relay).on = (old as Relay).on
 			(e as Relay).remaining = (old as Relay).remaining
 			(e as Relay).coil_was = (old as Relay).coil_was
+			(e as Relay).low_tariff = (old as Relay).low_tariff
 
 
 ## Replaces the circuit, carrying over runtime state of elements with the same id and type. Time is kept.

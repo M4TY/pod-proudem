@@ -6,8 +6,11 @@ extends Element
 ## toggles the contact.
 ## TIMER (schodišťový automat): terminals L_in, out (contact), 3 (trigger), N_in (coil reference); a
 ## pulse closes the contact for STAIR_TIME seconds, a new pulse (or a held button) restarts the time.
+## CONTACTOR (stykač): terminals A1, A2 (coil), 1, 2 (contact); the contact follows the coil.
+## HDO (přijímač HDO): terminals L_in, out (contact), N_in; powered from L_in–N_in, the contact is
+## closed while powered and the tariff signal is low (`low_tariff`).
 
-enum Kind { IMPULSE, TIMER }
+enum Kind { IMPULSE, TIMER, CONTACTOR, HDO }
 
 const STAIR_TIME: float = 120.0  # s
 const COIL_R: float = 10000.0  # ohm
@@ -17,6 +20,7 @@ var kind: Kind
 var on: bool = false
 var remaining: float = 0.0  # s, TIMER only
 var coil_was: bool = false
+var low_tariff: bool = false  # HDO only: the ripple-control signal
 
 
 func _init(id_: String, kind_: Kind) -> void:
@@ -25,23 +29,31 @@ func _init(id_: String, kind_: Kind) -> void:
 
 
 func coil_in() -> String:
-	return id + (".A1" if kind == Kind.IMPULSE else ".3")
+	match kind:
+		Kind.TIMER:
+			return id + ".3"
+		Kind.HDO:
+			return id + ".L_in"
+	return id + ".A1"
 
 
 func coil_ref() -> String:
-	return id + (".A2" if kind == Kind.IMPULSE else ".N_in")
+	return id + (".N_in" if kind in [Kind.TIMER, Kind.HDO] else ".A2")
 
 
 func contact_in() -> String:
-	return id + (".1" if kind == Kind.IMPULSE else ".L_in")
+	return id + (".L_in" if kind in [Kind.TIMER, Kind.HDO] else ".1")
 
 
 func contact_out() -> String:
-	return id + (".2" if kind == Kind.IMPULSE else ".out")
+	return id + (".out" if kind in [Kind.TIMER, Kind.HDO] else ".2")
 
 
 func terminals() -> Array[String]:
-	return [coil_in(), coil_ref(), contact_in(), contact_out()]
+	var out: Array[String] = [coil_in(), coil_ref(), contact_out()]
+	if contact_in() != coil_in():
+		out.append(contact_in())
+	return out
 
 
 func branches() -> Array[Branch]:
@@ -60,6 +72,10 @@ func on_solved(sol: Solution) -> void:
 	if energised and kind == Kind.TIMER:
 		on = true
 		remaining = STAIR_TIME
+	if kind == Kind.CONTACTOR:
+		on = energised
+	elif kind == Kind.HDO:
+		on = energised and low_tariff
 	coil_was = energised
 	if on != was_on:
 		version += 1
@@ -75,8 +91,15 @@ func advance(dt: float) -> void:
 		version += 1
 
 
-## Manual switch-over from the front of the module (used by tests and the inspector).
+## Manual switch-over from the front of the module: impulse relay and timer switch the contact, the
+## HDO receiver switches its tariff signal, a contactor only follows its coil.
 func toggle() -> void:
+	if kind == Kind.CONTACTOR:
+		return
+	if kind == Kind.HDO:
+		low_tariff = not low_tariff
+		version += 1
+		return
 	on = not on
 	remaining = STAIR_TIME if on else 0.0
 	version += 1

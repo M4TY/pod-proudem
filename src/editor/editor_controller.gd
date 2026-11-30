@@ -1036,5 +1036,5 @@ func device_state(id: String) -> Dictionary:
 		return {"closed": r.closed, "current": r.current}
 	if el is Relay:
 		var rl: Relay = el as Relay
-		return {"closed": rl.on, "remaining": rl.remaining}
+		return {"closed": rl.on, "remaining": rl.remaining, "low_tariff": rl.low_tariff}
 	return {}
