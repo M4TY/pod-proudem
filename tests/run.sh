@@ -1,6 +1,6 @@
 #!/bin/bash
 set -e
-GODOT=/Applications/Godot.app/Contents/MacOS/Godot
+GODOT="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
 cd "$(dirname "$0")/.."
 "$GODOT" --headless --path . --import >/dev/null 2>&1 || true
 OUT=$(mktemp)
