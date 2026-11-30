@@ -63,7 +63,7 @@ static func _item(text: String, ok: bool, why: String, safety: bool) -> Dictiona
 
 # ---- copies ----
 
-## A controller on a copy of `inst` with every DIN device closed; extra = {socket id: appliance}
+## A controller on a copy of `inst` with every DIN device closed (relays on); extra = {socket id: appliance}
 ## replaces the appliances of the listed sockets (others keep theirs). Null when the copy fails.
 static func _fresh(inst: Installation, extra: Dictionary = {}, clear_others: bool = false) -> EditorController:
 	var res: Dictionary = InstallationIO.from_dict(InstallationIO.to_dict(inst))
@@ -86,6 +86,9 @@ static func _fresh(inst: Installation, extra: Dictionary = {}, clear_others: boo
 			(e as Breaker).closed = true
 		elif e is Rcd:
 			(e as Rcd).closed = true
+		elif e is Relay:  # relay lights light up for the PE / loop checks (before the first solve)
+			(e as Relay).on = true
+			(e as Relay).remaining = Relay.STAIR_TIME
 		elif e is SwitchElement and mains.has(e.id.get_slice(".", 0)):
 			(e as SwitchElement).state[0] = true
 	ctl.tick(SETTLE)
@@ -169,6 +172,8 @@ static func _requirement(inst: Installation, ctl: EditorController, lights: Dict
 			return _boiler_own_breaker(inst, ctl, float(req["rating"]))
 		"spd_ok":
 			return _spd_ok(inst)
+		"light_buttons":
+			return _light_buttons(inst, room, int(req["buttons"]), str(req["relay"]))
 		"rcd_sockets", "pe_ok":
 			if _devices(inst, "socket").is_empty():
 				return _item(_t("Instalace má zásuvky"), false, _t("V instalaci nejsou žádné zásuvky."), false)
@@ -417,6 +422,47 @@ static func _boiler_own_breaker(inst: Installation, ctl: EditorController, ratin
 		if not others:
 			return _item(text, true, "", false)
 	return _item(text, false, _t("Bojler musí mít vlastní jistič %d A, na kterém nic jiného není.") % int(rating), false)
+
+
+## The room's light is run by a relay of the given type through at least `need` buttons in the room:
+## a timer lights it on every button and darkens it after STAIR_TIME; an impulse relay toggles it on
+## every press.
+static func _light_buttons(inst: Installation, room: String, need: int, relay_type: String) -> Dictionary:
+	var timer: bool = relay_type == "stair_timer"
+	var text: String = (_t("Světlo v místnosti %s se rozsvítí z %d tlačítek a samo zhasne") if timer
+			else _t("Světlo v místnosti %s se zapíná a vypíná z %d tlačítek přes impulzní relé")) % [room, need]
+	var lights: Array[String] = _devices(inst, "light", room)
+	var buttons: Array[String] = _devices(inst, "button", room)
+	if lights.is_empty():
+		return _item(text, false, _t("V místnosti %s není světlo.") % room, false)
+	if buttons.size() < need:
+		return _item(text, false, _t("V místnosti %s je %d tlačítek, potřeba aspoň %d.") % [room, buttons.size(), need], false)
+	var has_relay: bool = false
+	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+		has_relay = has_relay or dn["type"] == relay_type
+	if not has_relay:
+		return _item(text, false, _t("V rozvodnici chybí %s.") % str(Catalog.din(relay_type)["name"]).to_lower(), false)
+	var ctl: EditorController = _fresh(inst)
+	if ctl == null:
+		return _item(text, false, _t("Instalaci nelze vyzkoušet."), false)
+	var light: String = lights[0]
+	for bt: String in buttons:
+		var label: String = _name(inst, bt)
+		if timer:
+			ctl.tick(Relay.STAIR_TIME + 5.0)
+			if _lit(ctl, light):
+				return _item(text, false, _t("Světlo nezhasne samo — svítí i %d s po stisku.") % int(Relay.STAIR_TIME + 5.0), false)
+			ctl.press_button(bt)
+			ctl.tick(SETTLE)
+			if not _lit(ctl, light):
+				return _item(text, false, _t("%s světlo nerozsvítí.") % label, false)
+		else:
+			var before: bool = _lit(ctl, light)
+			ctl.press_button(bt)
+			ctl.tick(SETTLE)
+			if _lit(ctl, light) == before:
+				return _item(text, false, _t("%s světlo nepřepne.") % label, false)
+	return _item(text, true, "", false)
 
 
 ## The SPD sits right after the main switch: L and N stay live with every RCD and breaker off, and

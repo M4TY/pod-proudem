@@ -8,6 +8,8 @@ const SWITCH: Vector2 = Vector2(20.0, 3.6)  # garage west wall, beside the side 
 const SOCKET: Vector2 = Vector2(20.0, 1.0)  # garage west wall
 const OUTDOOR: Vector2 = Vector2(26.0, 2.0)  # garage east wall, outside face
 const YARD: Array[Vector2] = [Vector2(11.0, 1.5)]  # cable route across the yard
+const WORKSHOP_LIGHT: Vector2 = Vector2(23.0, 6.5)  # dílna ceiling
+const WORKSHOP_SWITCH: Vector2 = Vector2(20.0, 6.5)  # dílna west wall
 
 var ctl: EditorController
 var b: AcceptanceBuilder
@@ -40,6 +42,35 @@ func garage_light_switching_n() -> Dictionary:
 	b.wire_cores(sw, drop, "a", {"L": wl, "N": sw + "/1", "PE": wpe})
 	b.wire_cores(light, drop, "b", {"L": light + "/L", "N": light + "/N", "PE": light + "/PE"})
 	return {"light": light, "switch": sw, "feed": feed, "drop": drop}
+
+
+## A breaker of `type` fed from the B16 input (same RCD). Returns its DIN id.
+func extra_breaker(type: String) -> String:
+	var din: String = ctl.inst.add_din(type)
+	var j: String = ctl.inst.add_jumper(Catalog.COLOR_L)
+	ctl.inst.connect_wire(j + "/a", Installation.PANEL_ID + "/b16_1/in")
+	ctl.inst.connect_wire(j + "/b", Installation.PANEL_ID + "/" + din + "/in")
+	return din
+
+
+## Light with a switch (ř. 1, breaking L) on breaker `din` over 3×1,5; pe_at_light false leaves the
+## PE core loose at the light.
+func switched_light(light_pos: Vector2, switch_pos: Vector2, din: String, pe_at_light: bool) -> Dictionary:
+	var light: String = b.place("light", light_pos)
+	var sw: String = b.place("switch_1", switch_pos)
+	var feed: String = b.cable("cyky_3x1_5", Installation.PANEL_ID, sw, YARD)
+	var drop: String = b.cable("cyky_3x1_5", sw, light)
+	var p: String = Installation.PANEL_ID
+	b.wire_cores(p, feed, "a", {"L": p + "/" + din + "/out", "N": p + "/bar.N", "PE": p + "/bar.PE"})
+	var wn: String = b.add_wago(sw)
+	var wpe: String = b.add_wago(sw)
+	b.wire_cores(sw, feed, "b", {"L": sw + "/L", "N": wn, "PE": wpe})
+	b.wire_cores(sw, drop, "a", {"L": sw + "/1", "N": wn, "PE": wpe})
+	var at_light: Dictionary = {"L": light + "/L", "N": light + "/N"}
+	if pe_at_light:
+		at_light["PE"] = light + "/PE"
+	b.wire_cores(light, drop, "b", at_light)
+	return {"light": light, "switch": sw}
 
 
 ## Garage socket on B16 with the PE core left loose at the socket (the fault of the second job).

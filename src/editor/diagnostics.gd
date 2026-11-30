@@ -512,6 +512,10 @@ static func _graph(ctl: EditorController, with_din: bool) -> Dictionary:
 				var b: Breaker = circuit.get_element(did) as Breaker
 				if b != null:
 					_edge(g, p + "in", p + "out", not b.closed, did, Kind.BREAKER)
+			"relay":  # its contact behaves like a switch on the phase
+				var rel: Relay = circuit.get_element(did) as Relay
+				if rel != null:
+					_edge(g, p + "L_in", p + "out", not rel.on, did, Kind.SWITCH)
 	return g
 
 

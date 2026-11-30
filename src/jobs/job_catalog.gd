@@ -6,7 +6,7 @@ extends RefCounted
 const CHAPTERS: Array[Dictionary] = [
 	{"id": "ch1", "title": "Kapitola 1 · Začátky",
 			"jobs": ["hall_light", "kitchen_sockets", "fix_tripping", "staircase", "fix_pe", "flat"]},
-	{"id": "ch2", "title": "Kapitola 2 · Garáž a chata", "jobs": ["garage_outdoor", "workshop", "boiler_spd"]},
+	{"id": "ch2", "title": "Kapitola 2 · Garáž a chata", "jobs": ["garage_outdoor", "workshop", "boiler_spd", "garage_timer", "workshop_impulse"]},
 ]
 
 
@@ -60,6 +60,16 @@ static func job(id: String) -> Dictionary:
 					FloorPlan.PLAN_GARAGE, 7500.0, 4500.0, 3,
 					[_sockets(workshop, 2), {"kind": "loads_run", "room": workshop, "appliances": ["welder", "heater"],
 							"seconds": 300.0, "max_drop": 3.0}])
+		"garage_timer":
+			return _make(id, _t("Světlo v garáži na automat"), _t("Pan Veselý"),
+					_t("Pořád zapomínám zhasnout v garáži. Chci tlačítko u bočních dveří i u vrat, světlo ať se rozsvítí a za dvě minuty samo zhasne. A prý mám na tom světle nějaký přehnaný jistič."),
+					FloorPlan.PLAN_GARAGE, 6000.0, 3500.0, 2,
+					[{"kind": "light_buttons", "room": garage, "buttons": 2, "relay": "stair_timer"}])
+		"workshop_impulse":
+			return _make(id, _t("Světlo v dílně ze tří míst"), _t("Pan Veselý"),
+					_t("V dílně chci rozsvěcet a zhasínat ze tří míst — u dveří z garáže, u ponku a u zadní stěny. Kamarád radil impulzní relé místo křížových vypínačů. A to světlo, co tam teď visí, prý nemá zapojený ochranný vodič."),
+					FloorPlan.PLAN_GARAGE, 7000.0, 4200.0, 3,
+					[{"kind": "light_buttons", "room": workshop, "buttons": 3, "relay": "impulse_relay"}])
 		"boiler_spd":
 			return _make(id, _t("Bojler a svodič přepětí"), _t("Paní Veselá"),
 					_t("Do dílny chceme bojler na teplou vodu, na vlastní jistič 16 A. Loni nám bouřka spálila router, tak chceme i svodič přepětí v rozvaděči. A manžel tvrdí, že venkovní zásuvku zapojoval kamarád nějak bokem."),
@@ -135,6 +145,10 @@ static func requirement_text(req: Dictionary) -> String:
 			return _t("Bojler na vlastním jističi B%d") % int(req["rating"])
 		"spd_ok":
 			return _t("Svodič přepětí za hlavním vypínačem, PE na liště PE")
+		"light_buttons":
+			if str(req["relay"]) == "stair_timer":
+				return _t("Světlo v místnosti %s z %d tlačítek přes schodišťový automat") % [room, int(req["buttons"])]
+			return _t("Světlo v místnosti %s z %d tlačítek přes impulzní relé") % [room, int(req["buttons"])]
 	return ""
 
 
@@ -161,6 +175,14 @@ static func start(id: String) -> Installation:
 			var g3: GarageBuilder = GarageBuilder.new()
 			g3.outdoor_socket_outside_rcd()
 			return g3.done()
+		"garage_timer":
+			var g4: GarageBuilder = GarageBuilder.new()
+			g4.switched_light(GarageBuilder.LIGHT, GarageBuilder.SWITCH, g4.extra_breaker("breaker_b20"), true)
+			return g4.done()
+		"workshop_impulse":
+			var g5: GarageBuilder = GarageBuilder.new()
+			g5.switched_light(GarageBuilder.WORKSHOP_LIGHT, GarageBuilder.WORKSHOP_SWITCH, "b10_1", false)
+			return g5.done()
 	return null
 
 
