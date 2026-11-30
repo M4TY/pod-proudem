@@ -31,13 +31,13 @@
 
 ## What you do
 
-- 🏠 **Plan the wiring** on a floor plan: sockets, switches (Czech types 1, 5, 6, 7), lights, junction boxes and CYKY cables from 3×1.5 to 3×6 mm².
-- 🔌 **Connect every single conductor.** Join wires with WAGO connectors inside junction boxes. Fill the DIN rail in the consumer unit with a main switch, an RCD, B/C breakers and RCBOs.
+- 🏠 **Plan the wiring** on a floor plan: sockets (also outdoor IP44), switches (Czech types 1, 5, 6, 7), lights, a boiler, junction boxes and CYKY cables from 3×1.5 to 3×10 mm².
+- 🔌 **Connect every single conductor.** Join wires with WAGO connectors inside junction boxes. Fill the DIN rail in the consumer unit with a main switch, an RCD, B/C breakers, RCBOs and a surge protection device.
 - ⚡ **Switch the power on.** A real engineering simulation: currents, voltage drop, breaker trip curves, RCD residual current, cable heating.
 - 🧪 **Test it like an inspector:** voltage tester, two-pole tester, multimeter, ohmmeter, clamp meter and an installation tester (loop impedance, insulation resistance, RCD test).
 - 💥 **Mistakes have consequences.** A short trips the breaker, a leak trips the RCD, an overloaded cable heats up. Working on a live circuit gives you a shock. "Why doesn't it work?" explains the cause.
 - 🧊 **Walk around the house in 3D.** An isometric view with see-through front walls, glowing lamps and cables hidden inside the walls. Switches and appliances work right in the 3D view.
-- 📋 **Take jobs.** Six jobs rated with stars. They check both function and safety, for example whether the switch breaks the phase.
+- 📋 **Take jobs, chapter by chapter.** Chapter 1 has six jobs in a kitchen and a flat. Chapter 2 sends you to a garage with a workshop: an outdoor socket, a long feed across the yard with voltage drop, a boiler and a surge protection device, each together with a fault someone else left behind. Jobs are rated with stars and check both function and safety.
 - 💾 **Save your builds** as `.elektro` files. Autosave, undo/redo (⌘Z) and an energy meter that counts kWh and Czech crowns.
 
 ## Screenshots
@@ -102,7 +102,7 @@ It is developed and tested on macOS. Windows and Linux should work but nobody ha
 
 ## Development
 
-Tests run headless in Godot (over 490 of them):
+Tests run headless in Godot (over 510 of them):
 
 ```sh
 bash tests/run.sh
