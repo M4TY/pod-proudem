@@ -84,18 +84,18 @@ func test_pick_hits_device() -> void:
 	var inst: Installation = Installation.new_default()
 	var s: String = inst.add_device("socket", Vector2(1, 0))
 	var a: Vector3 = HouseGeometry.device_anchor(inst, s)
-	assert_eq(HouseGeometry.pick(inst, a + Vector3(0, 5, 0), Vector3.DOWN, Vector3.RIGHT), {"device": s, "index": 0})
+	assert_eq(HouseGeometry.pick(inst, a + Vector3(0, 5, 0), Vector3.DOWN), {"device": s, "index": 0})
 
 
 func test_pick_miss() -> void:
 	var inst: Installation = Installation.new_default()
 	inst.add_device("socket", Vector2(1, 0))
-	assert_eq(HouseGeometry.pick(inst, Vector3(2, 5, 2), Vector3.DOWN, Vector3.RIGHT), {})
+	assert_eq(HouseGeometry.pick(inst, Vector3(2, 5, 2), Vector3.DOWN), {})
 
 
 func test_pick_switch5_halves() -> void:
 	var inst: Installation = Installation.new_default()
 	var sw: String = inst.add_device("switch_5", Vector2(2, 0))
 	var a: Vector3 = HouseGeometry.device_anchor(inst, sw)
-	assert_eq(HouseGeometry.pick(inst, a + Vector3(0.02, 5, 0), Vector3.DOWN, Vector3.RIGHT)["index"], 1)
-	assert_eq(HouseGeometry.pick(inst, a + Vector3(-0.02, 5, 0), Vector3.DOWN, Vector3.RIGHT)["index"], 0)
+	assert_eq(HouseGeometry.pick(inst, a + Vector3(0.02, 5, 0), Vector3.DOWN)["index"], 1)
+	assert_eq(HouseGeometry.pick(inst, a + Vector3(-0.02, 5, 0), Vector3.DOWN)["index"], 0)

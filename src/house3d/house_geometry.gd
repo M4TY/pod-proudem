@@ -101,9 +101,10 @@ static func cable_polyline(inst: Installation, cable_id: String) -> PackedVector
 
 
 ## Nearest device hit by the ray: {"device": id, "index": rocker} or {} on a miss. Walls never block
-## (front walls are see-through). index is 1 only for the right half of a double switch (switch_5),
-## "right" meaning along `cam_right`.
-static func pick(inst: Installation, origin: Vector3, dir: Vector3, cam_right: Vector3) -> Dictionary:
+## (front walls are see-through). index is 1 only for the half of a double switch (switch_5) on the
+## positive side of its wall axis (world +x on a horizontal wall, +z on a vertical one) — the same
+## side HouseView draws rocker 1 on, so the rocker you click is the rocker that moves.
+static func pick(inst: Installation, origin: Vector3, dir: Vector3) -> Dictionary:
 	var best: Dictionary = {}
 	var best_d: float = INF
 	for id: String in inst.devices:
@@ -117,7 +118,8 @@ static func pick(inst: Installation, origin: Vector3, dir: Vector3, cam_right: V
 		if d < best_d:
 			best_d = d
 			var index: int = 0
-			if (inst.devices[id] as PlacedDevice).type_id == "switch_5" and ((hit as Vector3) - centre).dot(cam_right) > 0.0:
+			var along: Vector3 = Vector3(0, 0, 1) if device_axis(inst, id) == Vector2.DOWN else Vector3(1, 0, 0)
+			if (inst.devices[id] as PlacedDevice).type_id == "switch_5" and ((hit as Vector3) - centre).dot(along) > 0.0:
 				index = 1
 			best = {"device": id, "index": index}
 	return best
