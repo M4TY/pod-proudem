@@ -12,10 +12,21 @@ func _view() -> HouseView:
 func test_rotate_cycles() -> void:
 	var v: HouseView = _view()
 	for i: int in 4:
-		v.rotate_view(1)
-	assert_eq(v.yaw_step, 0)
+		v.rotate_view(1)  # off the tree there is no animation: the turn lands at once
+	assert_near(v.yaw_deg, 0.0, 1e-3)
 	v.rotate_view(-1)
-	assert_eq(v.yaw_step, 3)
+	assert_near(v.yaw_deg, 270.0, 1e-3)
+	v.free()
+
+
+func test_free_yaw() -> void:
+	var v: HouseView = _view()
+	v.set_yaw(30.0)
+	assert_true(v.view_dir().distance_to(Vector2(-1, -1).normalized().rotated(deg_to_rad(30.0))) < 1e-4)
+	v.rotate_view(1)  # from a free angle a 90° step snaps to the next quarter
+	assert_near(v.yaw_deg, 90.0, 1e-3)
+	v.set_yaw(-30.0)
+	assert_near(v.yaw_deg, 330.0, 1e-3)
 	v.free()
 
 

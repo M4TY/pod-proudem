@@ -114,6 +114,11 @@ func _ready() -> void:
 				ctl.toggle_din("b10_1")
 				_demo_ticks()
 			set_view_3d(true)
+		elif shot_name == "house3d_xray":  # turned 30°, all cables shown through the walls
+			_acceptance_ids()
+			set_view_3d(true)
+			house.set_yaw(30.0)
+			house.set_show_cables(true)
 		elif shot_name == "detail_panel":
 			_build_detail_panel()
 		elif shot_name == "editor_acceptance":

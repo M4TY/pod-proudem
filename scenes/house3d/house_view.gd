@@ -20,6 +20,8 @@ const ZOOM_MIN: float = 3.0  # m of view height
 const ZOOM_MAX: float = 40.0
 const ZOOM_STEP: float = 1.15
 const PAN_GESTURE_SPEED: float = 0.02  # m per trackpad pan unit at view height 10 m
+const DRAG_DEG_PER_PX: float = 0.35  # free rotation speed when dragging
+const TURN_TIME: float = 0.35  # s, a Q / E quarter turn
 const BUTTON_PX: int = 64
 const LABEL_SIZE: int = 26
 const HELP_SIZE: int = 20
@@ -38,7 +40,9 @@ var _cable_nodes: Dictionary = {}  # cable id -> Array[MeshInstance3D], its draw
 var show_cables: bool = false  # cable x-ray: all cables shown through walls and ceiling
 var _cables_button: Button
 var _view_dir: Vector2 = Vector2(-0.70710678, -0.70710678)
-var yaw_step: int = 0  # camera stands in the south-east (0), turned by 90° per step
+var yaw_deg: float = 0.0  # camera turn around the house, 0 = standing in the south-east; [0, 360)
+var _rotating: bool = false  # left button held on empty space: dragging turns the house
+var _yaw_tween: Tween = null
 var _target: Vector3 = Vector3.ZERO  # point the camera looks at
 var _panning: bool = false
 var _hover: String = ""  # device under the mouse
@@ -110,7 +114,7 @@ func _build_overlay() -> void:
 	_cables_button.toggled.connect(set_show_cables)
 	row.add_child(_cables_button)
 	var help: Label = Label.new()
-	help.text = tr("Klik = vypínač / spotřebič / detail krabice · K = kabely · Q / E = otočit · kolečko = zoom · pravé tlačítko = posun")
+	help.text = tr("Klik = vypínač / spotřebič / detail krabice · táhni = otáčet · Q / E = o 90° · K = kabely · kolečko = zoom · pravé tlačítko = posun")
 	help.add_theme_font_size_override("font_size", HELP_SIZE)
 	help.add_theme_color_override("font_color", Color(0.85, 0.87, 0.9))
 	help.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
@@ -128,13 +132,27 @@ func _build_overlay() -> void:
 
 ## Horizontal direction the camera looks in.
 func view_dir() -> Vector2:
-	return Vector2(-1, -1).normalized().rotated(yaw_step * PI / 2.0)
+	return Vector2(-1, -1).normalized().rotated(deg_to_rad(yaw_deg))
 
 
-func rotate_view(dir: int) -> void:
-	yaw_step = posmod(yaw_step + dir, 4)
+## Turns the camera to any angle; the see-through front walls follow.
+func set_yaw(deg: float) -> void:
+	yaw_deg = fposmod(deg, 360.0)
 	_place_camera()
 	set_front_walls(view_dir())
+
+
+## Quarter turn (dir ±1, or more quarters) to the next multiple of 90°, animated when on screen.
+func rotate_view(dir: int) -> void:
+	var from: float = yaw_deg
+	if _yaw_tween != null and _yaw_tween.is_running():
+		_yaw_tween.kill()
+	var to: float = roundf(from / 90.0) * 90.0 + dir * 90.0
+	if not is_inside_tree():
+		set_yaw(to)
+		return
+	_yaw_tween = create_tween()
+	_yaw_tween.tween_method(set_yaw, from, to, TURN_TIME).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 
 ## Centres the camera on the house and zooms so all of it fits with a metre to spare.
@@ -171,6 +189,10 @@ func _gui_input(event: InputEvent) -> void:
 		var mm: InputEventMouseMotion = event
 		if _panning:
 			_pan(mm.relative)
+		if _rotating:
+			if _yaw_tween != null and _yaw_tween.is_running():
+				_yaw_tween.kill()
+			set_yaw(yaw_deg - mm.relative.x * DRAG_DEG_PER_PX)
 		_update_hover(mm.position)
 		accept_event()
 	elif event is InputEventMouseButton:
@@ -185,7 +207,9 @@ func _gui_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE:
 				_panning = mb.pressed
 			MOUSE_BUTTON_LEFT:
-				if mb.pressed:
+				# on a device: use it; on empty space: hold and drag to turn the house
+				_rotating = mb.pressed and _pick(mb.position).is_empty()
+				if mb.pressed and not _rotating:
 					click(mb.position)
 		accept_event()
 	elif event is InputEventMagnifyGesture:
