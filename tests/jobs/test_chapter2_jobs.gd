@@ -125,3 +125,33 @@ func test_boiler_spd() -> void:
 	_jumper(g2.ctl.inst, P + "/bar.PE", P + "/" + spd2 + "/PE", Catalog.COLOR_PE)
 	var bad: Dictionary = JobChecker.evaluate(g2.done(), "boiler_spd")
 	assert_true(not _item(bad, "Svodič přepětí je zapojený").get("ok", true), "SPD behind the RCD fails: %s" % [_failed_texts(bad)])
+
+
+## SPD with L right after the main switch and PE on the bar; n_point: where its N goes ("" = loose).
+func _spd_check(n_point: String) -> Dictionary:
+	var g: GarageBuilder = GarageBuilder.new()
+	var inst: Installation = g.ctl.inst
+	var spd: String = inst.add_din("spd")
+	_jumper(inst, P + "/hv1/L_out", P + "/" + spd + "/L_in", Catalog.COLOR_L)
+	_jumper(inst, P + "/bar.PE", P + "/" + spd + "/PE", Catalog.COLOR_PE)
+	if not n_point.is_empty():
+		_jumper(inst, n_point, P + "/" + spd + "/N_in", Catalog.COLOR_N)
+	return _item(JobChecker.evaluate(g.done(), "boiler_spd"), "Svodič přepětí je zapojený")
+
+
+func test_spd_needs_n_before_the_rcd() -> void:
+	assert_true(_spd_check(P + "/hv1/N_out")["ok"], "N on the main switch output is right")
+	assert_true(_spd_check(P + "/fi1/N_in")["ok"], "N on the RCD input is the same point")
+	assert_true(not _spd_check("")["ok"], "loose N fails")
+	assert_true(not _spd_check(P + "/bar.N")["ok"], "N behind the RCD fails")
+	assert_true(not _spd_check(P + "/bar.PE")["ok"], "N on PE fails")
+
+
+func test_boiler_without_pe_fails() -> void:
+	var g: GarageBuilder = GarageBuilder.new()
+	var bo: String = g.b.place("boiler", Vector2(26.0, 6.5))
+	var cb: String = g.b.cable("cyky_3x2_5", P, bo, GarageBuilder.YARD)
+	assert_true(g.b.wire_cores(P, cb, "a", {"L": P + "/b16_1/out", "N": P + "/bar.N", "PE": P + "/bar.PE"}))
+	assert_true(g.b.wire_cores(bo, cb, "b", {"L": bo + "/L", "N": bo + "/N"}))
+	var res: Dictionary = JobChecker.evaluate(g.done(), "boiler_spd")
+	assert_true(not _item(res, "Zásuvky a světla mají ochranný vodič")["ok"], "boiler without PE fails the PE check")

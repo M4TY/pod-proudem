@@ -430,16 +430,22 @@ static func _spd_ok(inst: Installation) -> Dictionary:
 	if spd.is_empty():
 		return _item(text, false, _t("V rozvodnici chybí svodič přepětí."), false)
 	var p: String = Installation.PANEL_ID + "/" + spd + "/"
-	var pe_ok: bool = false
-	for end: String in inst.connections:
-		if inst.connections[end] == p + "PE":
-			var other: String = end.trim_suffix("/a") + "/b" if end.ends_with("/a") else end.trim_suffix("/b") + "/a"
-			pe_ok = pe_ok or str(inst.connections.get(other, "")) == "panel/bar.PE"
-	if not pe_ok:
-		return _item(text, false, _t("Svorka PE svodiče musí být propojená s lištou PE."), false)
 	var ctl: EditorController = _fresh(inst)
 	if ctl == null:
 		return _item(text, false, _t("Instalaci nelze vyzkoušet."), false)
+	ctl.sync()
+	if Diagnostics.conductor_of(ctl, p + "PE") != "pe":
+		return _item(text, false, _t("Svorka PE svodiče musí být propojená s lištou PE."), false)
+	# N must be wired (not through any DIN device) to the N output of a main switch: a voltage reading
+	# cannot tell a loose N from a right one
+	var near: Array[String] = Diagnostics._component(Diagnostics._graph(ctl, false), p + "N_in", [] as Array[String])
+	var n_ok: bool = not near.has(Diagnostics.BAR_N) and not near.has(Diagnostics.BAR_PE)
+	var on_main: bool = false
+	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+		if str(Catalog.din(dn["type"]).get("kind", "")) == "main_switch":
+			on_main = on_main or near.has(Installation.PANEL_ID + "/" + str(dn["id"]) + "/N_out")
+	if not (n_ok and on_main):
+		return _item(text, false, _t("Svorka N svodiče musí být na N hned za hlavním vypínačem (před chráničem), ne na liště N ani PE."), false)
 	# switch every RCD and breaker off the way a player would (a direct write would be undone by the sim)
 	for dn: Dictionary in (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
 		if str(Catalog.din(dn["type"]).get("kind", "")) in ["rcd", "rcbo", "breaker"] \
@@ -519,7 +525,9 @@ static func _device_loop_problem(inst: Installation, ctl: EditorController, ligh
 
 
 static func _sockets_loop_problem(inst: Installation, ctl: EditorController) -> String:
-	for id: String in _devices(inst, "socket"):
+	var ids: Array[String] = _devices(inst, "socket")
+	ids.append_array(_devices(inst, "boiler"))  # a metal water heater needs its PE just like a socket
+	for id: String in ids:
 		var p: String = _device_loop_problem(inst, ctl, {}, id)
 		if not p.is_empty():
 			return p
