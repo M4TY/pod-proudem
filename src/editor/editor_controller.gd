@@ -249,7 +249,7 @@ func highlight() -> Dictionary:
 	if highlight_breaker.is_empty():
 		return {}
 	var found: bool = false
-	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+	for dn: Dictionary in inst.din_list():
 		found = found or dn["id"] == highlight_breaker
 	if not found:
 		highlight_breaker = ""
@@ -850,9 +850,8 @@ func press_button(device_id: String) -> void:
 
 func toggle_din(din_id: String) -> void:
 	_sync()
-	var panel: PlacedDevice = inst.devices[Installation.PANEL_ID]
 	var type: String = ""
-	for dn: Dictionary in panel.din:
+	for dn: Dictionary in inst.din_list():
 		if dn["id"] == din_id:
 			type = str(Catalog.din(dn["type"]).get("kind", ""))
 	if type == "spd" or type == "":  # a surge protection device has no lever

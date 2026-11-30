@@ -29,7 +29,9 @@ const _DEVICES: Dictionary = {
 	"boiler": {"name": "Bojler 80 l (2 kW)", "terminals": ["L", "N", "PE"], "height": 1.6, "price": 4500.0, "wall": true},
 	"light": {"name": "Stropní světlo 60 W", "terminals": ["L", "N", "PE"], "height": 2.6, "price": 400.0, "wall": false},
 	"junction_box": {"name": "Odbočná krabice", "terminals": [], "height": 2.3, "price": 25.0, "wall": true},
-	"panel": {"name": "Rozvodnice", "terminals": ["supply.L", "supply.PEN", "bar.N", "bar.PE"], "height": 1.5, "price": 600.0, "wall": true},
+	"panel": {"name": "Rozvodnice", "terminals": ["supply.L", "supply.PEN", "bar.N", "bar.PE"], "height": 1.5, "price": 600.0, "wall": true, "din_rail": true},
+	# fed by a cable from the main panel: L onto a DIN input, N and PE onto its own bars
+	"subpanel": {"name": "Podružná rozvodnice", "terminals": ["bar.N", "bar.PE"], "height": 1.5, "price": 900.0, "wall": true, "din_rail": true},
 }
 
 const _DIN: Dictionary = {
@@ -100,6 +102,11 @@ static func _translated(d: Dictionary) -> Dictionary:
 	var out: Dictionary = d.duplicate(true)
 	out["name"] = TranslationServer.translate(str(d["name"]))
 	return out
+
+
+## Devices with a DIN rail, N and PE bars and jumpers: the main panel and sub-panels.
+static func has_din_rail(type_id: String) -> bool:
+	return bool(_DEVICES.get(type_id, {}).get("din_rail", false))
 
 
 ## Sockets of every kind (indoor and outdoor): they take appliances and count as sockets in jobs.

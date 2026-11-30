@@ -219,8 +219,9 @@ static func point_label(ctl: EditorController, point_or_end: String) -> String:
 	if not inst.devices.has(head):
 		return point_or_end
 	var rest: String = point_or_end.substr(head.length() + 1)
-	if head == Installation.PANEL_ID:
-		return "%s · %s" % [_tr("Rozvodnice"), _panel_part(inst, rest)]
+	if Catalog.has_din_rail((inst.devices[head] as PlacedDevice).type_id):
+		var where: String = _tr("Rozvodnice") if head == Installation.PANEL_ID else CircuitBuilder.display_name(inst, head)
+		return "%s · %s" % [where, _panel_part(inst, rest)]
 	var dev: String = CircuitBuilder.display_name(inst, head)
 	if (inst.devices[head] as PlacedDevice).wagos.any(func(wg: Dictionary) -> bool: return wg["id"] == rest):
 		return "%s · %s %s" % [dev, _tr("WAGO"), rest.trim_prefix("w")]

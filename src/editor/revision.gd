@@ -85,7 +85,7 @@ static func _insulation_r(ctl: EditorController, a: String, b: String) -> float:
 	var copy: Circuit = CircuitBuilder.build(ctl.inst)
 	Simulator.copy_state(ctl.sim.circuit, copy)
 	var main_poles: Array[String] = []
-	for dn: Dictionary in (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+	for dn: Dictionary in ctl.inst.din_list():
 		if str(Catalog.din(dn["type"]).get("kind", "")) == "main_switch":
 			main_poles.append(str(dn["id"]) + ".l")
 			main_poles.append(str(dn["id"]) + ".n")

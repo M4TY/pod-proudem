@@ -78,7 +78,7 @@ static func _fresh(inst: Installation, extra: Dictionary = {}, clear_others: boo
 		copy.set_appliance(id, str(extra[id]))
 	var ctl: EditorController = EditorController.new(copy)
 	var mains: Array[String] = []
-	for dn: Dictionary in (copy.devices[Installation.PANEL_ID] as PlacedDevice).din:
+	for dn: Dictionary in copy.din_list():
 		if str(Catalog.din(dn["type"]).get("kind", "")) == "main_switch":
 			mains.append(str(dn["id"]))
 	for e: Element in ctl.sim.circuit.elements:
@@ -314,7 +314,7 @@ static func _own_breaker(inst: Installation, ctl: EditorController, room: String
 	if sockets.is_empty():
 		return _item(text, false, _t("V místnosti %s nejsou žádné zásuvky.") % room, false)
 	var found_rating: bool = false
-	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+	for dn: Dictionary in inst.din_list():
 		if not _is_breaker(dn) or not is_equal_approx(float(Catalog.din(dn["type"])["rating"]), rating):
 			continue
 		found_rating = true
@@ -413,7 +413,7 @@ static func _boiler_own_breaker(inst: Installation, ctl: EditorController, ratin
 		return _item(text, false, _t("Bojler netopí — nemá napětí."), false)
 	for din: String in Diagnostics.breakers_of(ctl, b):
 		var dn: Dictionary = {}
-		for d: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+		for d: Dictionary in inst.din_list():
 			if d["id"] == din:
 				dn = d
 		if dn.is_empty() or not _is_breaker(dn) or not is_equal_approx(float(Catalog.din(dn["type"])["rating"]), rating):
@@ -434,7 +434,7 @@ static func _boiler_low_tariff(inst: Installation) -> Dictionary:
 	if boilers.is_empty():
 		return _item(text, false, _t("Bojler chybí."), false)
 	var hdo: String = ""
-	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+	for dn: Dictionary in inst.din_list():
 		if dn["type"] == "hdo":
 			hdo = dn["id"]
 	if hdo.is_empty():
@@ -469,7 +469,7 @@ static func _light_buttons(inst: Installation, room: String, need: int, relay_ty
 	if buttons.size() < need:
 		return _item(text, false, _t("V místnosti %s je %d tlačítek, potřeba aspoň %d.") % [room, buttons.size(), need], false)
 	var has_relay: bool = false
-	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+	for dn: Dictionary in inst.din_list():
 		has_relay = has_relay or dn["type"] == relay_type
 	if not has_relay:
 		return _item(text, false, _t("V rozvodnici chybí %s.") % str(Catalog.din(relay_type)["name"]).to_lower(), false)
@@ -501,12 +501,12 @@ static func _light_buttons(inst: Installation, room: String, need: int, relay_ty
 static func _spd_ok(inst: Installation) -> Dictionary:
 	var text: String = _t("Svodič přepětí je zapojený za hlavním vypínačem a má PE")
 	var spd: String = ""
-	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+	for dn: Dictionary in inst.din_list():
 		if str(Catalog.din(dn["type"]).get("kind", "")) == "spd":
 			spd = dn["id"]
 	if spd.is_empty():
 		return _item(text, false, _t("V rozvodnici chybí svodič přepětí."), false)
-	var p: String = Installation.PANEL_ID + "/" + spd + "/"
+	var p: String = inst.din_point(spd)
 	var ctl: EditorController = _fresh(inst)
 	if ctl == null:
 		return _item(text, false, _t("Instalaci nelze vyzkoušet."), false)
@@ -518,13 +518,13 @@ static func _spd_ok(inst: Installation) -> Dictionary:
 	var near: Array[String] = Diagnostics._component(Diagnostics._graph(ctl, false), p + "N_in", [] as Array[String])
 	var n_ok: bool = not near.has(Diagnostics.BAR_N) and not near.has(Diagnostics.BAR_PE)
 	var on_main: bool = false
-	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+	for dn: Dictionary in inst.din_list():
 		if str(Catalog.din(dn["type"]).get("kind", "")) == "main_switch":
-			on_main = on_main or near.has(Installation.PANEL_ID + "/" + str(dn["id"]) + "/N_out")
+			on_main = on_main or near.has(inst.din_point(str(dn["id"])) + "N_out")
 	if not (n_ok and on_main):
 		return _item(text, false, _t("Svorka N svodiče musí být na N hned za hlavním vypínačem (před chráničem), ne na liště N ani PE."), false)
 	# switch every RCD and breaker off the way a player would (a direct write would be undone by the sim)
-	for dn: Dictionary in (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+	for dn: Dictionary in ctl.inst.din_list():
 		if str(Catalog.din(dn["type"]).get("kind", "")) in ["rcd", "rcbo", "breaker"] \
 				and bool(ctl.device_state(dn["id"]).get("closed", false)):
 			ctl.toggle_din(dn["id"])
@@ -634,7 +634,7 @@ static func _rcd_problem(inst: Installation, ctl: EditorController) -> String:
 
 
 static func _cable_problem(inst: Installation, ctl: EditorController) -> String:
-	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+	for dn: Dictionary in inst.din_list():
 		if not _is_breaker(dn):
 			continue
 		var rating: float = float(Catalog.din(dn["type"])["rating"])

@@ -97,6 +97,12 @@ func remove_device(id: String) -> void:
 	for end: String in connections.keys():
 		if _point_device(connections[end]) == id:
 			connections.erase(end)
+	for wid: String in wires.keys():  # jumpers lying in a removed sub-panel go with it
+		var w: Wire = wires[wid]
+		if w.cable_id.is_empty() and w.owner == id:
+			for end: String in [w.end_a(), w.end_b()]:
+				connections.erase(end)
+			wires.erase(wid)
 	devices.erase(id)
 	_touch()
 
@@ -280,11 +286,55 @@ func move_wago(device_id: String, wago_id: String, pos: Vector2) -> bool:
 	return false
 
 
-func add_din(type_id: String) -> String:
+## Every DIN device of every panel: [{"owner": device id, "dn": {"id", "type", ...}}], main panel first.
+func all_din() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var owners: Array[String] = [PANEL_ID]
+	for id: String in devices:
+		if id != PANEL_ID and Catalog.has_din_rail((devices[id] as PlacedDevice).type_id):
+			owners.append(id)
+	for o: String in owners:
+		if devices.has(o):
+			for dn: Dictionary in (devices[o] as PlacedDevice).din:
+				out.append({"owner": o, "dn": dn})
+	return out
+
+
+## DIN entries {"id", "type", ...} of every panel, main panel first.
+func din_list() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for e: Dictionary in all_din():
+		out.append(e["dn"])
+	return out
+
+
+## Point prefix of a DIN device: "<panel or sub-panel>/<din id>/".
+func din_point(din_id: String) -> String:
+	var owner: String = din_owner(din_id)
+	return (owner if not owner.is_empty() else PANEL_ID) + "/" + din_id + "/"
+
+
+## The panel or sub-panel holding DIN device `din_id` ("" when there is none).
+func din_owner(din_id: String) -> String:
+	for e: Dictionary in all_din():
+		if e["dn"]["id"] == din_id:
+			return e["owner"]
+	return ""
+
+
+## The DIN entry {"id", "type", ...} of `din_id`, or {}.
+func din_entry(din_id: String) -> Dictionary:
+	for e: Dictionary in all_din():
+		if e["dn"]["id"] == din_id:
+			return e["dn"]
+	return {}
+
+
+func add_din(type_id: String, owner: String = PANEL_ID) -> String:
 	var spec: Dictionary = Catalog.din(type_id)
-	if spec.is_empty():
+	if spec.is_empty() or not devices.has(owner) or not Catalog.has_din_rail((devices[owner] as PlacedDevice).type_id):
 		return ""
-	var panel: PlacedDevice = devices[PANEL_ID]
+	var panel: PlacedDevice = devices[owner]
 	var id: String = _next_id("din:" + type_id, str(spec["prefix"]))
 	panel.din.append({"id": id, "type": type_id})
 	_touch()
@@ -292,12 +342,15 @@ func add_din(type_id: String) -> String:
 
 
 func remove_din(id: String) -> void:
-	var panel: PlacedDevice = devices[PANEL_ID]
+	var owner: String = din_owner(id)
+	if owner.is_empty():
+		return
+	var panel: PlacedDevice = devices[owner]
 	for i: int in panel.din.size():
 		if panel.din[i]["id"] == id:
 			panel.din.remove_at(i)
 			for end: String in connections.keys():
-				if str(connections[end]).begins_with(PANEL_ID + "/" + id + "/"):
+				if str(connections[end]).begins_with(owner + "/" + id + "/"):
 					connections.erase(end)
 			_touch()
 			return
@@ -306,7 +359,10 @@ func remove_din(id: String) -> void:
 ## Moves a DIN device to `index` on the rail (clamped; past the end = last). Wiring stays on the
 ## device's terminals, only the rail order changes. Returns false when nothing moved.
 func move_din(id: String, index: int) -> bool:
-	var panel: PlacedDevice = devices[PANEL_ID]
+	var owner: String = din_owner(id)
+	if owner.is_empty():
+		return false
+	var panel: PlacedDevice = devices[owner]
 	for i: int in panel.din.size():
 		if panel.din[i]["id"] != id:
 			continue
@@ -337,16 +393,14 @@ func set_panel_cover(on: bool) -> bool:
 
 ## Text on the label strip under DIN device `id` ("" = none).
 func din_label(id: String) -> String:
-	for dn: Dictionary in (devices[PANEL_ID] as PlacedDevice).din:
-		if dn["id"] == id:
-			return str(dn.get("label", ""))
-	return ""
+	return str(din_entry(id).get("label", ""))
 
 
 ## Trims the text and cuts it to DIN_LABEL_MAX characters. Returns false when nothing changed.
 func set_din_label(id: String, text: String) -> bool:
 	var t: String = text.strip_edges().left(DIN_LABEL_MAX)
-	for dn: Dictionary in (devices[PANEL_ID] as PlacedDevice).din:
+	for e: Dictionary in all_din():
+		var dn: Dictionary = e["dn"]
 		if dn["id"] != id:
 			continue
 		if str(dn.get("label", "")) == t:
@@ -360,9 +414,10 @@ func set_din_label(id: String, text: String) -> bool:
 	return false
 
 
-func add_jumper(color: Color) -> String:
+func add_jumper(color: Color, owner: String = PANEL_ID) -> String:
 	var w: Wire = Wire.new()
 	w.id = _next_id("jumper", "j")
+	w.owner = owner
 	w.section = Catalog.JUMPER_SECTION
 	w.color = color
 	w.length = Catalog.JUMPER_LENGTH
@@ -405,7 +460,7 @@ func _point_device(point: String) -> String:
 func _end_device(wire_end: String) -> String:
 	var w: Wire = wires[wire_end.get_slice("/", 0)]
 	if w.cable_id.is_empty():
-		return PANEL_ID
+		return w.owner
 	var c: Cable = cables[w.cable_id]
 	return c.from_device if wire_end.ends_with("/a") else c.to_device
 
@@ -434,7 +489,7 @@ func _is_wago_point(point: String) -> bool:
 
 ## Capacity of a point in wire ends; -1 = unlimited.
 func _capacity(point: String) -> int:
-	if point == PANEL_ID + "/bar.N" or point == PANEL_ID + "/bar.PE":
+	if point.ends_with("/bar.N") or point.ends_with("/bar.PE"):  # bars of the panel and sub-panels
 		return -1
 	var wt: String = _wago_type_at(point)
 	if wt != "":
@@ -452,9 +507,9 @@ func ends_at(device_id: String) -> Array[String]:
 				out.append(wid + "/a")
 			if c.to_device == device_id:
 				out.append(wid + "/b")
-	if device_id == PANEL_ID:
+	if devices.has(device_id) and Catalog.has_din_rail((devices[device_id] as PlacedDevice).type_id):
 		for wid: String in wires:
-			if (wires[wid] as Wire).cable_id.is_empty():
+			if (wires[wid] as Wire).cable_id.is_empty() and (wires[wid] as Wire).owner == device_id:
 				out.append(wid + "/a")
 				out.append(wid + "/b")
 	return out

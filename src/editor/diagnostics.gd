@@ -68,9 +68,9 @@ static func panel_faults(ctl: EditorController) -> Array[String]:
 	if ctl.inst.connections.values().has(BAR_N) and not _search(_graph(ctl, true), SUPPLY_PEN, BAR_N, true, [])["found"]:
 		out.append(n_bar_unfed_text())
 	var local: Dictionary = _graph(ctl, false)
-	for dn: Dictionary in (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+	for dn: Dictionary in ctl.inst.din_list():
 		var kind: String = str(Catalog.din(dn["type"]).get("kind", ""))
-		var p: String = Installation.PANEL_ID + "/" + str(dn["id"]) + "/"
+		var p: String = ctl.inst.din_point(str(dn["id"]))
 		var poles: Array = [["in", "out"]] if kind == "breaker" else [["L_in", "L_out"], ["N_in", "N_out"]]
 		for pole: Array in poles:
 			# not over the PE bar: a neutral joined to PE out in a box is a different fault (see _wiring)
@@ -161,19 +161,19 @@ static func wired_devices(ctl: EditorController, device_id: String) -> Array[Str
 static func breaker_reach(ctl: EditorController, din_id: String) -> Dictionary:
 	var devices: Array[String] = []
 	var cables: Array[String] = []
-	var panel: PlacedDevice = ctl.inst.devices[Installation.PANEL_ID]
 	var is_breaker: bool = false
-	for dn: Dictionary in panel.din:
+	for dn: Dictionary in ctl.inst.din_list():
 		if dn["id"] == din_id and _is_breaker_kind(dn):
 			is_breaker = true
 	if is_breaker:
 		ctl.sync()
 		var reach: Dictionary = {}
 		var out_term: String = "/L_out" if _din_kind(ctl, din_id) == "rcbo" else "/out"
-		for node: String in _component(_graph(ctl, false), Installation.PANEL_ID + "/" + din_id + out_term, [BAR_N, BAR_PE]):
+		var owner: String = ctl.inst.din_owner(din_id)
+		for node: String in _component(_graph(ctl, false), ctl.inst.din_point(din_id) + out_term.trim_prefix("/"), [BAR_N, BAR_PE]):
 			reach[node] = true
 			var dev: String = _node_device(ctl.inst, node)
-			if dev != Installation.PANEL_ID and not devices.has(dev):
+			if dev != owner and not devices.has(dev):
 				devices.append(dev)
 		for cid: String in ctl.inst.cables:
 			for wid: String in (ctl.inst.cables[cid] as Cable).wire_ids:
@@ -188,7 +188,7 @@ static func _is_breaker_kind(dn: Dictionary) -> bool:
 
 
 static func _din_kind(ctl: EditorController, din_id: String) -> String:
-	for dn: Dictionary in (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+	for dn: Dictionary in ctl.inst.din_list():
 		if dn["id"] == din_id:
 			return str(Catalog.din(dn["type"]).get("kind", ""))
 	return ""
@@ -197,7 +197,7 @@ static func _din_kind(ctl: EditorController, din_id: String) -> String:
 ## Breakers (DIN order) whose reach contains the device.
 static func breakers_of(ctl: EditorController, device_id: String) -> Array[String]:
 	var out: Array[String] = []
-	for dn: Dictionary in (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+	for dn: Dictionary in ctl.inst.din_list():
 		if _is_breaker_kind(dn) \
 				and (breaker_reach(ctl, dn["id"])["devices"] as Array).has(device_id):
 			out.append(dn["id"])
@@ -348,7 +348,7 @@ static func _open_sentence(ctl: EditorController, local: Dictionary, device_id: 
 				var is_rcbo: bool = _din_kind(ctl, str(e["el"])) == "rcbo"
 				if is_rcbo and _faulty_appliance(inst, device_id):
 					return _tr("%s vybavil kvůli poruše spotřebiče v této zásuvce (průraz na kostru) — odpoj ho.") % CircuitBuilder.display_name(inst, e["el"])
-				var out_node: String = Installation.PANEL_ID + "/" + str(e["el"]) + ("/L_out" if is_rcbo else "/out")
+				var out_node: String = inst.din_point(str(e["el"])) + ("L_out" if is_rcbo else "out")
 				var behind: Array[String] = _component(local, out_node, [], true)
 				if behind.has(BAR_N) or behind.has(BAR_PE):
 					return _tr("%s je vypnutý a za ním je zkrat. Najdi ho, než ho zapneš.") % CircuitBuilder.display_name(inst, e["el"])
@@ -398,7 +398,7 @@ static func _node_device(inst: Installation, node: String) -> String:
 	if w == null:
 		return head
 	if w.cable_id.is_empty():
-		return Installation.PANEL_ID
+		return w.owner  # a jumper lies in its panel or sub-panel
 	var c: Cable = inst.cables[w.cable_id]
 	return c.from_device if node.ends_with("/a") else c.to_device
 
@@ -487,9 +487,9 @@ static func _graph(ctl: EditorController, with_din: bool) -> Dictionary:
 			_edge(g, id + "/" + str(ct[0]), id + "/" + str(ct[1]), not bool(ct[2]), id, Kind.SWITCH, int(ct[3]), int(ct[4]))
 	if not with_din:
 		return g
-	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+	for dn: Dictionary in inst.din_list():
 		var did: String = dn["id"]
-		var p: String = Installation.PANEL_ID + "/" + did + "/"
+		var p: String = inst.din_point(did)
 		match str(Catalog.din(dn["type"]).get("kind", "")):
 			"main_switch":
 				for pole: String in ["l", "n"]:

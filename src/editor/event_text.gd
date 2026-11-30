@@ -75,7 +75,7 @@ static func _curve_of(id: String, inst: Installation) -> String:
 	if inst == null or not inst.devices.has(Installation.PANEL_ID):
 		return "B"
 	var din_id: String = id.trim_suffix(".b")
-	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+	for dn: Dictionary in inst.din_list():
 		if str(dn["id"]) == din_id:
 			var curve: String = str(Catalog.din(dn["type"]).get("curve", "B"))
 			return curve if SimConstants.BREAKER_MAGNETIC_BY_CURVE.has(curve) else "B"

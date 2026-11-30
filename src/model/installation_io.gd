@@ -42,6 +42,7 @@ static func to_dict(inst: Installation) -> Dictionary:
 			"color": w.color.to_html(),
 			"length": w.length,
 			"cable_id": w.cable_id,
+			"owner": w.owner,
 		})
 	return {
 		"version": FORMAT_VERSION,
@@ -162,6 +163,8 @@ static func _parse(d: Dictionary) -> Variant:
 		w.color = Color.html(e["color"])
 		w.length = float(e["length"])
 		w.cable_id = e["cable_id"]
+		if e.get("owner") is String and not String(e["owner"]).is_empty():  # older saves: the main panel
+			w.owner = e["owner"]
 		inst.wires[w.id] = w
 
 	for e: Variant in d["cables"]:
