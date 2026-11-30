@@ -78,3 +78,21 @@ func test_workshop_impulse() -> void:
 	var res: Dictionary = _relay_build("workshop_impulse", "impulse_relay", GarageBuilder.WORKSHOP_LIGHT,
 			[Vector2(20.0, 7.0), Vector2(26.0, 6.5), Vector2(22.0, 8.0)] as Array[Vector2])
 	assert_true(res["passed"], "reference passes: %s" % [_failed(res)])
+
+
+## Review finding: the planted fault (B20 on the 3×1,5 light) must not hide behind the relay.
+func test_breaker_reach_follows_relay_contact() -> void:
+	var g: GarageBuilder = GarageBuilder.new()
+	var b: AcceptanceBuilder = g.b
+	var inst: Installation = g.ctl.inst
+	var b20: String = g.extra_breaker("breaker_b20")
+	var r: String = inst.add_din("stair_timer")
+	_jumper(inst, P + "/" + b20 + "/out", P + "/" + r + "/L_in")
+	_jumper(inst, P + "/bar.N", P + "/" + r + "/N_in")
+	var light: String = b.place("light", GarageBuilder.LIGHT)
+	var cl: String = b.cable("cyky_3x1_5", P, light, GarageBuilder.YARD)
+	assert_true(b.wire_cores(P, cl, "a", {"L": P + "/" + r + "/out", "N": P + "/bar.N", "PE": P + "/bar.PE"}))
+	assert_true(b.wire_cores(light, cl, "b", {"L": light + "/L", "N": light + "/N", "PE": light + "/PE"}))
+	var res: Dictionary = JobChecker.evaluate(g.done(), "garage_timer")
+	assert_true(Diagnostics.breakers_of(g.ctl, light).has(b20), "the light hangs on the B20 through the timer")
+	assert_true(not _item(res, "Jističe nejsou silnější")["ok"], "B20 on 3×1,5 behind a relay fails")

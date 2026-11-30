@@ -494,6 +494,13 @@ static func _graph(ctl: EditorController, with_din: bool) -> Dictionary:
 			continue
 		for ct: Array in _contacts(sw):
 			_edge(g, id + "/" + str(ct[0]), id + "/" + str(ct[1]), not bool(ct[2]), id, Kind.SWITCH, int(ct[3]), int(ct[4]))
+	# a relay contact is a switch on the phase, so a breaker's reach goes through it (like a light switch)
+	for dn: Dictionary in inst.din_list():
+		if str(Catalog.din(dn["type"]).get("kind", "")) == "relay":
+			var rel: Relay = circuit.get_element(str(dn["id"])) as Relay
+			if rel != null:
+				var rp: String = inst.din_point(str(dn["id"]))
+				_edge(g, rp + "L_in", rp + "out", not rel.on, str(dn["id"]), Kind.SWITCH)
 	if not with_din:
 		return g
 	for dn: Dictionary in inst.din_list():
@@ -521,10 +528,6 @@ static func _graph(ctl: EditorController, with_din: bool) -> Dictionary:
 				var b: Breaker = circuit.get_element(did) as Breaker
 				if b != null:
 					_edge(g, p + "in", p + "out", not b.closed, did, Kind.BREAKER)
-			"relay":  # its contact behaves like a switch on the phase
-				var rel: Relay = circuit.get_element(did) as Relay
-				if rel != null:
-					_edge(g, p + "L_in", p + "out", not rel.on, did, Kind.SWITCH)
 	return g
 
 
