@@ -150,7 +150,7 @@ static func display_name(inst: Installation, sim_id: String) -> String:
 	if inst.devices.has(dev_id) and dev_id != Installation.PANEL_ID:
 		var d: PlacedDevice = inst.devices[dev_id]
 		if suffix.is_empty():
-			if d.type_id in ["light", "socket", "socket_outdoor", "boiler", "button", "junction_box"] or d.type_id.begins_with("switch"):
+			if d.type_id in ["light", "socket", "socket_outdoor", "boiler", "button", "junction_box", "subpanel"] or d.type_id.begins_with("switch"):
 				return _device_name(inst, dev_id)
 		elif Catalog.is_socket(d.type_id) and not d.appliance.is_empty():
 			var spec: Dictionary = Catalog.appliance(d.appliance)

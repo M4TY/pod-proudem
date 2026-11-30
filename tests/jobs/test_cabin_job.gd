@@ -81,3 +81,66 @@ func test_cabin() -> void:
 	assert_true(not _item(loose, "Zásuvky a světla mají ochranný vodič")["ok"], "fault: the feed PE is loose: %s" % [_failed(loose)])
 	var direct: Dictionary = _build(true, true)
 	assert_true(not _item(direct, "Světla a zásuvky v místnostech")["ok"], "sockets from the main panel fail")
+
+
+## Review findings: diagnostics and checks with a sub-panel RCD; a loose feed N or PE is reported right.
+func test_cabin_diagnostics_and_feed_faults() -> void:
+	var res: Dictionary = _build(true, false)
+	assert_true(res["passed"])
+	var loose: Dictionary = _build(false, false)
+	assert_true(str(_item(loose, "Zásuvky a světla mají ochranný vodič")["why"]).contains("přívodního kabelu"),
+			"the feed PE is named: %s" % [_failed(loose)])
+
+
+func test_loose_feed_n_fails_the_socket_items() -> void:
+	var g: GarageBuilder = GarageBuilder.new(FloorPlan.PLAN_CABIN)
+	var sp: Dictionary = g.subpanel_fed(true)
+	var s: String = sp["subpanel"]
+	var inst: Installation = g.ctl.inst
+	var b16: String = inst.add_din("breaker_b16", s)
+	var j: String = inst.add_jumper(Catalog.COLOR_L, s)
+	inst.connect_wire(j + "/a", s + "/" + sp["main_switch"] + "/L_out")
+	inst.connect_wire(j + "/b", s + "/" + b16 + "/in")
+	for end: String in inst.connections.keys():  # loosen the feed N at the sub-panel
+		if inst.connections[end] == s + "/bar.N":
+			inst.disconnect_wire(end)
+	var prev: String = s
+	for pos: Vector2 in [Vector2(33.0, 1.0), Vector2(33.0, 3.0)]:
+		var so: String = g.b.place("socket", pos)
+		var c: String = g.b.cable("cyky_3x2_5", prev, so)
+		if prev == s:
+			assert_true(g.b.wire_cores(s, c, "a", {"L": s + "/" + b16 + "/out", "N": s + "/bar.N", "PE": s + "/bar.PE"}))
+		else:
+			assert_true(g.b.wire_cores(prev, c, "a", _cores(prev)))
+		assert_true(g.b.wire_cores(so, c, "b", _cores(so)))
+		prev = so
+	var res: Dictionary = JobChecker.evaluate(g.done(), "cabin")
+	assert_true(not _item(res, "V místnosti Pokoj je aspoň")["ok"], "sockets without a fed N are not live: %s" % [_failed(res)])
+	var ctl: EditorController = g.ctl
+	assert_true(not CircuitBuilder.display_name(ctl.inst, s).begins_with("subpanel"), "a sub-panel has a name: %s" % CircuitBuilder.display_name(ctl.inst, s))
+
+
+func test_explain_works_behind_a_sub_rcd() -> void:
+	var g: GarageBuilder = GarageBuilder.new(FloorPlan.PLAN_CABIN)
+	var sp: Dictionary = g.subpanel_fed(true)
+	var s: String = sp["subpanel"]
+	var inst: Installation = g.ctl.inst
+	var fi: String = inst.add_din("rcd", s)
+	var b16: String = inst.add_din("breaker_b16", s)
+	for link: Array in [[s + "/" + sp["main_switch"] + "/L_out", s + "/" + fi + "/L_in"], [s + "/bar.N", s + "/" + fi + "/N_out"],
+			[s + "/" + fi + "/L_out", s + "/" + b16 + "/in"]]:
+		var j: String = inst.add_jumper(Catalog.COLOR_L, s)
+		inst.connect_wire(j + "/a", link[0])
+		inst.connect_wire(j + "/b", link[1])
+	for end: String in inst.connections.keys():
+		if inst.connections[end] == s + "/bar.N" and end.ends_with("/b") and not end.begins_with("j"):
+			inst.disconnect_wire(end)
+			inst.connect_wire(end, s + "/" + fi + "/N_in")
+	var so: String = g.b.place("socket", Vector2(33.0, 1.0))
+	var c: String = g.b.cable("cyky_3x2_5", s, so)
+	assert_true(g.b.wire_cores(s, c, "a", {"L": s + "/" + b16 + "/out", "N": s + "/bar.N", "PE": s + "/bar.PE"}))
+	assert_true(g.b.wire_cores(so, c, "b", _cores(so)))
+	inst.set_appliance(so, "kettle")
+	g.done()
+	g.ctl.tick(0.1)
+	assert_eq(Diagnostics.explain(g.ctl, so), ["Funguje."] as Array[String])

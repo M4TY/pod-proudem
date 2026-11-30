@@ -607,6 +607,11 @@ static func _device_loop_problem(inst: Installation, ctl: EditorController, ligh
 			return _t("%s nelze zkontrolovat.") % name
 	probe.sync()
 	if Diagnostics.conductor_of(probe, id + "/PE") != "pe":
+		# wired to a sub-panel PE bar that has no link to the main one: the fault is in the feed
+		var near: Array[String] = Diagnostics._component(Diagnostics._graph(probe, false), id + "/PE", [] as Array[String])
+		for node: String in near:
+			if node.ends_with("/bar.PE") and node != Diagnostics.BAR_PE:
+				return _t("%s má PE na liště podružné rozvodnice, ale ta lišta není spojená s PE hlavní rozvodnice — zkontroluj žílu PE přívodního kabelu.") % name
 		return _t("%s nemá zapojený ochranný vodič PE.") % name
 	if is_light:
 		if not info["can_light"]:

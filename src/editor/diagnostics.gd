@@ -135,18 +135,34 @@ static func conductor_of(ctl: EditorController, point: String) -> String:
 		return "pe"
 	if _search(_graph(ctl, true), SUPPLY_L, point, false, [])["found"]:
 		return "l"
-	if point == BAR_N or _search(local, BAR_N, point, false, [BAR_PE])["found"]:
-		return "n"
-	# a sub-panel's N bar (behind its own RCD) counts too, never over a PE bar
-	var pe_bars: Array[String] = []
+	for bar: String in n_bars(ctl):
+		if point == bar or _search(local, bar, point, false, _pe_bars(ctl))["found"]:
+			return "n"
+	return ""
+
+
+## N bars a neutral may come from: the main one, and each sub-panel N bar that is really fed from it
+## (over the feed cable and DIN poles, whatever their position, never over a PE bar).
+static func n_bars(ctl: EditorController) -> Array[String]:
+	var out: Array[String] = [BAR_N]
+	var full: Dictionary = {}
+	for id: String in ctl.inst.devices:
+		if id == Installation.PANEL_ID or not Catalog.has_din_rail((ctl.inst.devices[id] as PlacedDevice).type_id):
+			continue
+		if full.is_empty():
+			full = _graph(ctl, true)
+		var bar: String = id + "/bar.N"
+		if _search(full, bar, BAR_N, false, _pe_bars(ctl))["found"] or _search(full, bar, SUPPLY_PEN, false, _pe_bars(ctl))["found"]:
+			out.append(bar)
+	return out
+
+
+static func _pe_bars(ctl: EditorController) -> Array[String]:
+	var out: Array[String] = []
 	for id: String in ctl.inst.devices:
 		if Catalog.has_din_rail((ctl.inst.devices[id] as PlacedDevice).type_id):
-			pe_bars.append(id + "/bar.PE")
-	for id: String in ctl.inst.devices:
-		if id != Installation.PANEL_ID and Catalog.has_din_rail((ctl.inst.devices[id] as PlacedDevice).type_id):
-			if point == id + "/bar.N" or _search(local, id + "/bar.N", point, false, pe_bars)["found"]:
-				return "n"
-	return ""
+			out.append(id + "/bar.PE")
+	return out
 
 
 ## Devices wired to the L or N terminal of `device_id` over conductors, connections and switch
@@ -219,7 +235,11 @@ static func breakers_of(ctl: EditorController, device_id: String) -> Array[Strin
 static func _fully_supplied(ctl: EditorController, device_id: String, st: Dictionary) -> bool:
 	if float(st.get("voltage", 0.0)) < SimConstants.DIAG_FULL_VOLTAGE:
 		return false
-	return _search(_graph(ctl, false), BAR_N, device_id + "/N", false, [BAR_PE])["found"]
+	var local: Dictionary = _graph(ctl, false)
+	for bar: String in n_bars(ctl):
+		if _search(local, bar, device_id + "/N", false, _pe_bars(ctl))["found"]:
+			return true
+	return false
 
 
 ## The device works at full voltage, but the phase reaches it on N while L is not on the phase side.
@@ -273,6 +293,9 @@ static func _wiring(ctl: EditorController, device_id: String) -> Array[String]:
 		return [_tr("Na svorce N je fáze — N musí vést na lištu N.")] as Array[String]
 	# neutral: strictly from the N bar, never back through the DIN poles or over the PE bar
 	var neutral: Dictionary = _search(local, BAR_N, n_term, true, [BAR_PE])
+	for bar: String in n_bars(ctl):  # a sub-panel N bar behind its own RCD
+		if not neutral["found"]:
+			neutral = _search(local, bar, n_term, true, _pe_bars(ctl))
 	if not neutral["found"]:
 		var miswired_n: String = _miswired_switch(ctl, _search(local, BAR_N, n_term, true, [BAR_PE], false))
 		if not miswired_n.is_empty():
