@@ -181,6 +181,12 @@ func _ready() -> void:
 			ctl.inst.insert_typical_panel()  # a free build, kept when the job starts
 			_start_job("hall_light")
 			_show_job_list()
+		elif shot_name == "job_list_ch2":  # chapter 1 done, chapter 2 open
+			for jid: String in JobCatalog.chapters()[0]["jobs"]:
+				progress.record(jid, 2)
+			_show_job_list()
+		elif shot_name == "job_workshop":  # a chapter 2 job on the garage map
+			_start_job("workshop")
 		elif shot_name == "job_panel":
 			_start_job("kitchen_sockets")
 		elif shot_name == "job_panel_flat":

@@ -161,6 +161,14 @@ static func _requirement(inst: Installation, ctl: EditorController, lights: Dict
 			return _own_breaker(inst, ctl, room, float(req["rating"]))
 		"kettle_runs":
 			return _kettle_runs(inst, float(req["seconds"]))
+		"outdoor_sockets":
+			return _outdoor_sockets(inst, ctl, int(req["min"]))
+		"loads_run":
+			return _loads_run(inst, room, req["appliances"], float(req["seconds"]), float(req["max_drop"]))
+		"boiler_own_breaker":
+			return _boiler_own_breaker(inst, ctl, float(req["rating"]))
+		"spd_ok":
+			return _spd_ok(inst)
 		"rcd_sockets", "pe_ok":
 			if _devices(inst, "socket").is_empty():
 				return _item(_t("Instalace má zásuvky"), false, _t("V instalaci nejsou žádné zásuvky."), false)
@@ -334,6 +342,116 @@ static func _kettle_runs(inst: Installation, seconds: float) -> Dictionary:
 			return _item(text, false, why, false)
 		if float(ctl.device_state(s).get("current", 0.0)) < KETTLE_MIN_CURRENT:
 			return _item(text, false, _t("Konvice v zásuvce %s nejde – zásuvka nemá napětí.") % number, false)
+	return _item(text, true, "", false)
+
+
+# ---- chapter 2 requirements ----
+
+static func _outdoor_sockets(inst: Installation, ctl: EditorController, need: int) -> Dictionary:
+	var text: String = _t("Aspoň %d venkovní %s pod napětím") % [need, _t("zásuvka") if need == 1 else _t("zásuvky")]
+	var have: int = 0
+	var live: int = 0
+	ctl.sync()
+	for s: String in _devices(inst, "socket_outdoor"):
+		have += 1
+		if float(ctl.device_state(s).get("voltage", 0.0)) > LIVE_VOLTAGE and Diagnostics.conductor_of(ctl, s + "/N") == "n":
+			live += 1
+	var why: String = _t("Venkovní zásuvka IP44 chybí.") if have == 0 \
+			else _t("Venkovní zásuvka nemá napětí — zkontroluj zapojení L a N.")
+	return _item(text, live >= need, why, false)
+
+
+## Each appliance runs in its own socket of the room (other sockets empty) for `seconds`: nothing
+## trips and the voltage drop from the supply terminals to every used socket stays within max_drop %.
+static func _loads_run(inst: Installation, room: String, appliances: Array, seconds: float, max_drop: float) -> Dictionary:
+	var names: PackedStringArray = PackedStringArray()
+	for a: String in appliances:
+		names.append(str(Catalog.appliance(a)["name"]).to_lower())
+	var text: String = _t("V místnosti %s běží zároveň %s %d minut, úbytek napětí nejvýš %d %%") % [
+			room, _t(" a ").join(names), int(seconds / 60.0), int(max_drop)]
+	var sockets: Array[String] = _devices(inst, "socket", room)
+	if sockets.size() < appliances.size():
+		return _item(text, false, _t("V místnosti %s je málo zásuvek: každý spotřebič potřebuje svou.") % room, false)
+	var extra: Dictionary = {}
+	for i: int in appliances.size():
+		extra[sockets[i]] = appliances[i]
+	var ctl: EditorController = _fresh(inst, extra, true)
+	if ctl == null:
+		return _item(text, false, _t("Instalaci nelze vyzkoušet."), false)
+	var trip: SimEvent = _run(ctl, seconds, true)
+	if trip != null:
+		return _item(text, false, _t("Po %d s vypnul %s.") % [int(trip.time), _name(ctl.inst, trip.element_id)], false)
+	var supply: float = absf(ctl.sim.solution.voltage_between("panel/supply.L", "panel/supply.PEN"))
+	for i: int in appliances.size():
+		var s: String = sockets[i]
+		var st: Dictionary = ctl.device_state(s)
+		if float(st.get("current", 0.0)) < KETTLE_MIN_CURRENT * 0.5:
+			return _item(text, false, _t("%s nejde — zásuvka nemá napětí.") % _name(inst, s), false)
+		var drop: float = (supply - float(st.get("voltage", 0.0))) / SimConstants.NOMINAL_VOLTAGE * 100.0
+		if drop > max_drop:
+			return _item(text, false, _t("Na zásuvce %s je úbytek %s %% (napětí %d V). Kabel je na tu délku a zátěž moc tenký.") % [
+					_name(inst, s), String.num(drop, 1).replace(".", ","), int(float(st.get("voltage", 0.0)))], false)
+	return _item(text, true, "", false)
+
+
+static func _boiler_own_breaker(inst: Installation, ctl: EditorController, rating: float) -> Dictionary:
+	var text: String = _t("Bojler topí a má vlastní jistič %d A") % int(rating)
+	var boilers: Array[String] = _devices(inst, "boiler")
+	if boilers.is_empty():
+		return _item(text, false, _t("Bojler chybí."), false)
+	var b: String = boilers[0]
+	ctl.sync()
+	if float(ctl.device_state(b).get("current", 0.0)) < KETTLE_MIN_CURRENT:
+		return _item(text, false, _t("Bojler netopí — nemá napětí."), false)
+	for din: String in Diagnostics.breakers_of(ctl, b):
+		var dn: Dictionary = {}
+		for d: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+			if d["id"] == din:
+				dn = d
+		if dn.is_empty() or not _is_breaker(dn) or not is_equal_approx(float(Catalog.din(dn["type"])["rating"]), rating):
+			continue
+		var others: bool = false
+		for dev: String in Diagnostics.breaker_reach(ctl, din)["devices"]:
+			var t: String = (inst.devices[dev] as PlacedDevice).type_id
+			others = others or (dev != b and t != "junction_box")
+		if not others:
+			return _item(text, true, "", false)
+	return _item(text, false, _t("Bojler musí mít vlastní jistič %d A, na kterém nic jiného není.") % int(rating), false)
+
+
+## The SPD sits right after the main switch: L and N stay live with every RCD and breaker off, and
+## its PE goes to the PE bar.
+static func _spd_ok(inst: Installation) -> Dictionary:
+	var text: String = _t("Svodič přepětí je zapojený za hlavním vypínačem a má PE")
+	var spd: String = ""
+	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+		if str(Catalog.din(dn["type"]).get("kind", "")) == "spd":
+			spd = dn["id"]
+	if spd.is_empty():
+		return _item(text, false, _t("V rozvodnici chybí svodič přepětí."), false)
+	var p: String = Installation.PANEL_ID + "/" + spd + "/"
+	var pe_ok: bool = false
+	for end: String in inst.connections:
+		if inst.connections[end] == p + "PE":
+			var other: String = end.trim_suffix("/a") + "/b" if end.ends_with("/a") else end.trim_suffix("/b") + "/a"
+			pe_ok = pe_ok or str(inst.connections.get(other, "")) == "panel/bar.PE"
+	if not pe_ok:
+		return _item(text, false, _t("Svorka PE svodiče musí být propojená s lištou PE."), false)
+	var ctl: EditorController = _fresh(inst)
+	if ctl == null:
+		return _item(text, false, _t("Instalaci nelze vyzkoušet."), false)
+	# switch every RCD and breaker off the way a player would (a direct write would be undone by the sim)
+	for dn: Dictionary in (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+		if str(Catalog.din(dn["type"]).get("kind", "")) in ["rcd", "rcbo", "breaker"] \
+				and bool(ctl.device_state(dn["id"]).get("closed", false)):
+			ctl.toggle_din(dn["id"])
+	ctl.tick(SETTLE)
+	var sol: Solution = ctl.sim.solution
+	var l: float = absf(sol.voltage_between(p + "L_in", "panel/bar.PE"))
+	var n: float = absf(sol.voltage_between(p + "N_in", "panel/bar.PE"))
+	var ln: float = absf(sol.voltage_between(p + "L_in", p + "N_in"))
+	if l < LIVE_VOLTAGE or ln < LIVE_VOLTAGE or n > LIVE_OFF_VOLTAGE:
+		return _item(text, false, _t("Svorky L a N svodiče mají být hned za hlavním vypínačem (před chráničem), aby chránily celou instalaci."), false)
 	return _item(text, true, "", false)
 
 

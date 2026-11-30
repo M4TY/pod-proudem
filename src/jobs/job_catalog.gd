@@ -6,7 +6,7 @@ extends RefCounted
 const CHAPTERS: Array[Dictionary] = [
 	{"id": "ch1", "title": "Kapitola 1 · Začátky",
 			"jobs": ["hall_light", "kitchen_sockets", "fix_tripping", "staircase", "fix_pe", "flat"]},
-	{"id": "ch2", "title": "Kapitola 2 · Garáž a chata", "jobs": []},
+	{"id": "ch2", "title": "Kapitola 2 · Garáž a chata", "jobs": ["garage_outdoor", "workshop", "boiler_spd"]},
 ]
 
 
@@ -46,7 +46,25 @@ static func job(id: String) -> Dictionary:
 	var bedroom: String = _t("Ložnice")
 	var bath: String = _t("Koupelna")
 	var rooms: Array[String] = [_t("Předsíň"), living, bath, bedroom]
+	var garage: String = _t("Garáž")
+	var workshop: String = _t("Dílna")
 	match id:
+		"garage_outdoor":
+			return _make(id, _t("Venkovní zásuvka u garáže"), _t("Pan Veselý"),
+					_t("V garáži mám světlo, ale něco s ním není v pořádku – soused elektrikář se jen podíval na vypínač a zakroutil hlavou. A chci venkovní zásuvku na garáži na sekačku. Ať je bezpečná, pracuje se u ní na mokré trávě."),
+					FloorPlan.PLAN_GARAGE, 5200.0, 3200.0, 2,
+					[_light(garage, 1), {"kind": "outdoor_sockets", "min": 1}])
+		"workshop":
+			return _make(id, _t("Dílna"), _t("Pan Veselý"),
+					_t("Za garáží si zařizuji dílnu. Potřebuji tam dvě zásuvky a musí utáhnout svářečku i přímotop najednou, bez vypadávání a bez toho, aby svářečka na konci dlouhého kabelu chcípala. A ještě: zásuvka v garáži prý nemá ochranný vodič."),
+					FloorPlan.PLAN_GARAGE, 7500.0, 4500.0, 3,
+					[_sockets(workshop, 2), {"kind": "loads_run", "room": workshop, "appliances": ["welder", "heater"],
+							"seconds": 300.0, "max_drop": 3.0}])
+		"boiler_spd":
+			return _make(id, _t("Bojler a svodič přepětí"), _t("Paní Veselá"),
+					_t("Do dílny chceme bojler na teplou vodu, na vlastní jistič 16 A. Loni nám bouřka spálila router, tak chceme i svodič přepětí v rozvaděči. A manžel tvrdí, že venkovní zásuvku zapojoval kamarád nějak bokem."),
+					FloorPlan.PLAN_GARAGE, 9000.0, 5000.0, 3,
+					[{"kind": "boiler_own_breaker", "rating": 16.0}, {"kind": "spd_ok"}])
 		"hall_light":
 			return _make(id, _t("Světlo do chodby"), _t("Paní Nováková"),
 					_t("V chodbě mi nesvítí vůbec nic. Chtěla bych jedno stropní světlo a u dveří vypínač, kterým ho rozsvítím."),
@@ -106,6 +124,17 @@ static func requirement_text(req: Dictionary) -> String:
 			return _t("Konvice v každé zásuvce v kuchyni vydrží %s") % dur
 		"pe_ok":
 			return _t("Všechny zásuvky mají funkční ochranný vodič PE")
+		"outdoor_sockets":
+			return _t("Aspoň %d venkovní zásuvka IP44 za chráničem") % int(req["min"])
+		"loads_run":
+			var names: PackedStringArray = PackedStringArray()
+			for a: String in req["appliances"]:
+				names.append(str(Catalog.appliance(a)["name"]).to_lower())
+			return _t("V místnosti %s běží %s zároveň, úbytek napětí nejvýš %d %%") % [room, _t(" a ").join(names), int(req["max_drop"])]
+		"boiler_own_breaker":
+			return _t("Bojler na vlastním jističi B%d") % int(req["rating"])
+		"spd_ok":
+			return _t("Svodič přepětí za hlavním vypínačem, PE na liště PE")
 	return ""
 
 
@@ -120,6 +149,18 @@ static func start(id: String) -> Installation:
 			return _start_tripping()
 		"fix_pe":
 			return _start_pe()
+		"garage_outdoor":
+			var g1: GarageBuilder = GarageBuilder.new()
+			g1.garage_light_switching_n()
+			return g1.done()
+		"workshop":
+			var g2: GarageBuilder = GarageBuilder.new()
+			g2.garage_socket_without_pe()
+			return g2.done()
+		"boiler_spd":
+			var g3: GarageBuilder = GarageBuilder.new()
+			g3.outdoor_socket_outside_rcd()
+			return g3.done()
 	return null
 
 
