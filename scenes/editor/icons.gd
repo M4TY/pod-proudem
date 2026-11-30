@@ -22,6 +22,7 @@ const _SHAPES: Dictionary = {
 	"folder": '<path d="M6 14l1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
 	"power": '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
 	"bolt": '<path fill="#fff" d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/>',
+	"alert": '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4M12 17h.01"/>',
 	"check": '<path stroke-width="3" d="M20 6 9 17l-5-5"/>',
 	"cross": '<path stroke-width="3" d="M18 6 6 18M6 6l12 12"/>',
 	"play": '<path fill="#fff" d="M6 3l14 9-14 9Z"/>',

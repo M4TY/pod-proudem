@@ -43,6 +43,7 @@ const COL_MUTED := Color(0.68, 0.7, 0.74)
 const COL_OUTLINE := Color(0.0, 0.0, 0.0, 0.6)
 const COL_TERMINAL := Color(1.0, 1.0, 1.0)
 const COL_WAGO := Color(1.0, 0.92, 0.8)
+const COL_WARNING := Color(1.0, 0.45, 0.4)
 const COL_SUPPLY := Color(0.93, 0.93, 0.95)
 const COL_FULL := Color(0.66, 0.67, 0.69)
 const COL_BORDER := Color(0.3, 0.31, 0.34)
@@ -72,6 +73,7 @@ var _title: Label
 var _drag_din: String = ""  # DIN device held by the mouse (wiring mode), "" = none
 var _drag_start: Vector2 = Vector2.ZERO
 var _drag_moved: bool = false  # past DRAG_THRESHOLD: a real drag, not a click
+var _menu_revision: int = -1  # model revision the menu (and its warnings) was built for
 var _drag_wago: String = ""  # WAGO point held by the mouse (wiring mode), "" = none
 var _drag_grab: Vector2 = Vector2.ZERO  # WAGO centre minus the press position
 var _meter_impulses: int = -1  # impulse count seen last frame; growth flashes the LED
@@ -273,8 +275,8 @@ func refresh() -> void:
 		dc.selected_end = ""
 	_message.text = ctl.message if not ctl.message.is_empty() else " "
 	_message_box.modulate.a = 0.0 if ctl.message.is_empty() else 1.0
-	if _is_panel() and ctl.inst.panel_cover() != _menu_cover:
-		_build_menu(ctl.inst.devices[_device])
+	if _is_panel() and (ctl.inst.panel_cover() != _menu_cover or ctl.inst.revision != _menu_revision):
+		_build_menu(ctl.inst.devices[_device])  # cover toggled, or rewired: the warnings may change
 	if _typical_button != null:
 		_typical_button.disabled = not dc.can_insert_typical()
 	_reading_age += get_process_delta_time()
@@ -411,6 +413,10 @@ func _build_menu(d: PlacedDevice) -> void:
 		ch.queue_free()
 	_typical_button = null
 	_menu_cover = d.id == Installation.PANEL_ID and d.cover
+	_menu_revision = ctl.inst.revision
+	if d.id == Installation.PANEL_ID and not d.cover:
+		for fault: String in Diagnostics.panel_faults(ctl):
+			_menu_warning(fault)
 	if d.id == Installation.PANEL_ID:
 		var cover_b: Button = _menu_button(tr("Sundat kryt") if d.cover else tr("Nasadit kryt"),
 			func() -> void: dc.set_cover(not ctl.inst.panel_cover()))
@@ -529,6 +535,19 @@ func _menu_button(text: String, fn: Callable, parent: Container = null) -> Butto
 	else:
 		_menu.add_child(b)
 	return b
+
+
+## Red warning with an icon at the top of the menu (a panel wiring fault).
+func _menu_warning(text: String) -> void:
+	var l: Label = Label.new()
+	l.text = text
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(220, 0)
+	l.add_theme_font_size_override("font_size", 18)
+	l.add_theme_color_override("font_color", COL_WARNING)
+	var row: HBoxContainer = Icons.row("alert", 22, COL_WARNING, l, 8)
+	(row.get_child(0) as Control).size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_menu.add_child(row)
 
 
 func _menu_help(text: String) -> void:

@@ -8,6 +8,7 @@ extends RefCounted
 const SUPPLY_L: String = Installation.PANEL_ID + "/supply.L"
 const BAR_N: String = Installation.PANEL_ID + "/bar.N"
 const BAR_PE: String = Installation.PANEL_ID + "/bar.PE"
+const SUPPLY_PEN: String = Installation.PANEL_ID + "/supply.PEN"
 const MAX_LOOSE_ENDS: int = 3
 const PROTECTIVE_CORE: String = "PE"
 
@@ -52,7 +53,42 @@ static func explain(ctl: EditorController, device_id: String) -> Array[String]:
 	var overload: String = _overload(ctl, device_id)
 	if not overload.is_empty():
 		out.append(overload)
+	for f: String in panel_faults(ctl):  # also when it works: a bypassed RCD does not protect
+		if not out.has(f):
+			out.append(f)
 	return out
+
+
+## Faults of the panel wiring, one sentence each; [] when fine or when nothing is wired to the N bar yet.
+## - the N bar has no way back to the PEN supply (over DIN poles in any position): the neutral floats;
+## - a DIN device bypassed: a pole's in and out joined by conductors around it.
+static func panel_faults(ctl: EditorController) -> Array[String]:
+	ctl.tick(0.0)
+	var out: Array[String] = []
+	if ctl.inst.connections.values().has(BAR_N) and not _search(_graph(ctl, true), SUPPLY_PEN, BAR_N, true, [])["found"]:
+		out.append(n_bar_unfed_text())
+	var local: Dictionary = _graph(ctl, false)
+	for dn: Dictionary in (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+		var kind: String = str(Catalog.din(dn["type"]).get("kind", ""))
+		var p: String = Installation.PANEL_ID + "/" + str(dn["id"]) + "/"
+		var poles: Array = [["in", "out"]] if kind == "breaker" else [["L_in", "L_out"], ["N_in", "N_out"]]
+		for pole: Array in poles:
+			# not over the PE bar: a neutral joined to PE out in a box is a different fault (see _wiring)
+			if local.has(p + pole[0]) and _component(local, p + pole[0], [BAR_PE]).has(p + pole[1]):
+				out.append(_tr("%s je obejitý: %s a %s jsou propojené napřímo, proud jím neprojde. Nech jen cestu přes přístroj.") \
+						% [_din_name(ctl, dn), pole[0], pole[1]])
+	return out
+
+
+static func n_bar_unfed_text() -> String:
+	return _tr("Lišta N není spojená s přívodem PEN — nulák nemá kudy zpět ke zdroji a přes spotřebiče na něm je fáze. Veď ho: lišta PE → hlavní vypínač N_in, N_out → chránič N_in, N_out → lišta N.")
+
+
+static func _din_name(ctl: EditorController, dn: Dictionary) -> String:
+	var id: String = dn["id"]
+	if str(Catalog.din(dn["type"]).get("kind", "")) == "main_switch":
+		id += ".l"
+	return CircuitBuilder.display_name(ctl.inst, id)
 
 
 ## Id of the DIN breaker the phase runs through to the device, "" when none.
@@ -202,6 +238,8 @@ static func _wiring(ctl: EditorController, device_id: String) -> Array[String]:
 	var l_term: String = device_id + "/L"
 	var n_term: String = device_id + "/N"
 	var full: Dictionary = _graph(ctl, true)
+	if ctl.inst.connections.values().has(BAR_N) and not _search(full, SUPPLY_PEN, BAR_N, true, [])["found"]:
+		return [n_bar_unfed_text()] as Array[String]
 	var local: Dictionary = _graph(ctl, false)
 	var phase: Dictionary = _search(full, SUPPLY_L, l_term, true, [])
 	# N joined to PE downstream of the RCD (PE and the N bar meet only upstream, at the PEN split)

@@ -90,6 +90,12 @@ func _ready() -> void:
 			var jb: String = ctl.detail_device
 			detail.dc.move_wago(jb + "/" + str((ctl.inst.devices[jb] as PlacedDevice).wagos[1]["id"]), Vector2(0.2, 0.55))
 			detail.refresh()
+		elif shot_name == "panel_n_unfed":  # panel detail warning: the N bar lost its feed from the RCD
+			_build_detail_panel()
+			for end: String in ctl.inst.connections.keys():
+				if str(ctl.inst.connections[end]).ends_with("/N_out") and end.begins_with("j"):
+					ctl.inst.disconnect_wire(end)
+			_refresh()
 		elif shot_name == "detail_panel":
 			_build_detail_panel()
 		elif shot_name == "editor_acceptance":
