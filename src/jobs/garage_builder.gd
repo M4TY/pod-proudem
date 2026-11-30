@@ -73,6 +73,22 @@ func switched_light(light_pos: Vector2, switch_pos: Vector2, din: String, pe_at_
 	return {"light": light, "switch": sw}
 
 
+const BOILER: Vector2 = Vector2(26.0, 6.5)  # dílna east wall
+
+
+## Boiler wired straight to B16 by 3×2,5 (always heating); pe false leaves its PE core loose.
+func boiler_on_b16(pe: bool) -> String:
+	var bo: String = b.place("boiler", BOILER)
+	var c: String = b.cable("cyky_3x2_5", Installation.PANEL_ID, bo, YARD)
+	var p: String = Installation.PANEL_ID
+	b.wire_cores(p, c, "a", {"L": p + "/b16_1/out", "N": p + "/bar.N", "PE": p + "/bar.PE"})
+	var at: Dictionary = {"L": bo + "/L", "N": bo + "/N"}
+	if pe:
+		at["PE"] = bo + "/PE"
+	b.wire_cores(bo, c, "b", at)
+	return bo
+
+
 ## Garage socket on B16 with the PE core left loose at the socket (the fault of the second job).
 func garage_socket_without_pe() -> String:
 	var s: String = b.place("socket", SOCKET)

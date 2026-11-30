@@ -89,6 +89,7 @@ static func _fresh(inst: Installation, extra: Dictionary = {}, clear_others: boo
 		elif e is Relay:  # relay lights light up for the PE / loop checks (before the first solve)
 			(e as Relay).on = true
 			(e as Relay).remaining = Relay.STAIR_TIME
+			(e as Relay).low_tariff = true  # HDO: low tariff, so tariff-switched loads are live too
 		elif e is SwitchElement and mains.has(e.id.get_slice(".", 0)):
 			(e as SwitchElement).state[0] = true
 	ctl.tick(SETTLE)
@@ -172,6 +173,8 @@ static func _requirement(inst: Installation, ctl: EditorController, lights: Dict
 			return _boiler_own_breaker(inst, ctl, float(req["rating"]))
 		"spd_ok":
 			return _spd_ok(inst)
+		"boiler_low_tariff":
+			return _boiler_low_tariff(inst)
 		"light_buttons":
 			return _light_buttons(inst, room, int(req["buttons"]), str(req["relay"]))
 		"rcd_sockets", "pe_ok":
@@ -422,6 +425,34 @@ static func _boiler_own_breaker(inst: Installation, ctl: EditorController, ratin
 		if not others:
 			return _item(text, true, "", false)
 	return _item(text, false, _t("Bojler musí mít vlastní jistič %d A, na kterém nic jiného není.") % int(rating), false)
+
+
+## The boiler heats with the HDO signal on low tariff and stays cold on high tariff.
+static func _boiler_low_tariff(inst: Installation) -> Dictionary:
+	var text: String = _t("Bojler topí jen v nízkém tarifu (spíná ho stykač z přijímače HDO)")
+	var boilers: Array[String] = _devices(inst, "boiler")
+	if boilers.is_empty():
+		return _item(text, false, _t("Bojler chybí."), false)
+	var hdo: String = ""
+	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+		if dn["type"] == "hdo":
+			hdo = dn["id"]
+	if hdo.is_empty():
+		return _item(text, false, _t("V rozvodnici chybí přijímač HDO."), false)
+	var ctl: EditorController = _fresh(inst)
+	if ctl == null:
+		return _item(text, false, _t("Instalaci nelze vyzkoušet."), false)
+	var results: Dictionary = {}
+	for low: bool in [true, false]:
+		if bool(ctl.device_state(hdo).get("low_tariff", false)) != low:
+			ctl.toggle_din(hdo)
+		ctl.tick(SETTLE)
+		results[low] = float(ctl.device_state(boilers[0]).get("current", 0.0)) > KETTLE_MIN_CURRENT
+	if not results[true]:
+		return _item(text, false, _t("V nízkém tarifu bojler netopí — stykač nesepne nebo bojler nemá napětí."), false)
+	if results[false]:
+		return _item(text, false, _t("Bojler topí i ve vysokém tarifu — musí ho spínat stykač řízený přijímačem HDO."), false)
+	return _item(text, true, "", false)
 
 
 ## The room's light is run by a relay of the given type through at least `need` buttons in the room:

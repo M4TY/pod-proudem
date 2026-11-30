@@ -6,7 +6,7 @@ extends RefCounted
 const CHAPTERS: Array[Dictionary] = [
 	{"id": "ch1", "title": "Kapitola 1 · Začátky",
 			"jobs": ["hall_light", "kitchen_sockets", "fix_tripping", "staircase", "fix_pe", "flat"]},
-	{"id": "ch2", "title": "Kapitola 2 · Garáž a chata", "jobs": ["garage_outdoor", "workshop", "boiler_spd", "garage_timer", "workshop_impulse"]},
+	{"id": "ch2", "title": "Kapitola 2 · Garáž a chata", "jobs": ["garage_outdoor", "workshop", "boiler_spd", "garage_timer", "workshop_impulse", "boiler_nt"]},
 ]
 
 
@@ -70,6 +70,11 @@ static func job(id: String) -> Dictionary:
 					_t("V dílně chci rozsvěcet a zhasínat ze tří míst — u dveří z garáže, u ponku a u zadní stěny. Kamarád radil impulzní relé místo křížových vypínačů. A to světlo, co tam teď visí, prý nemá zapojený ochranný vodič."),
 					FloorPlan.PLAN_GARAGE, 7000.0, 4200.0, 3,
 					[{"kind": "light_buttons", "room": workshop, "buttons": 3, "relay": "impulse_relay"}])
+		"boiler_nt":
+			return _make(id, _t("Bojler na nízký tarif"), _t("Paní Veselá"),
+					_t("Elektrárna nám dala levnější noční proud, ale bojler topí pořád, i ve dne za drahý. Ať topí jen v nízkém tarifu — přes stykač a přijímač HDO. A revizák ho prý nepustí, protože nemá ochranný vodič."),
+					FloorPlan.PLAN_GARAGE, 11000.0, 5500.0, 3,
+					[{"kind": "boiler_low_tariff"}])
 		"boiler_spd":
 			return _make(id, _t("Bojler a svodič přepětí"), _t("Paní Veselá"),
 					_t("Do dílny chceme bojler na teplou vodu, na vlastní jistič 16 A. Loni nám bouřka spálila router, tak chceme i svodič přepětí v rozvaděči. A manžel tvrdí, že venkovní zásuvku zapojoval kamarád nějak bokem."),
@@ -145,6 +150,8 @@ static func requirement_text(req: Dictionary) -> String:
 			return _t("Bojler na vlastním jističi B%d") % int(req["rating"])
 		"spd_ok":
 			return _t("Svodič přepětí za hlavním vypínačem, PE na liště PE")
+		"boiler_low_tariff":
+			return _t("Bojler spínaný stykačem jen v nízkém tarifu (HDO)")
 		"light_buttons":
 			if str(req["relay"]) == "stair_timer":
 				return _t("Světlo v místnosti %s z %d tlačítek přes schodišťový automat") % [room, int(req["buttons"])]
@@ -179,6 +186,10 @@ static func start(id: String) -> Installation:
 			var g4: GarageBuilder = GarageBuilder.new()
 			g4.switched_light(GarageBuilder.LIGHT, GarageBuilder.SWITCH, g4.extra_breaker("breaker_b20"), true)
 			return g4.done()
+		"boiler_nt":
+			var g6: GarageBuilder = GarageBuilder.new()
+			g6.boiler_on_b16(false)
+			return g6.done()
 		"workshop_impulse":
 			var g5: GarageBuilder = GarageBuilder.new()
 			g5.switched_light(GarageBuilder.WORKSHOP_LIGHT, GarageBuilder.WORKSHOP_SWITCH, "b10_1", false)

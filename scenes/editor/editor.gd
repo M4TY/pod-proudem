@@ -142,6 +142,8 @@ func _ready() -> void:
 			_build_detail_panel()
 			ctl.inst.add_din("stair_timer")
 			ctl.inst.add_din("impulse_relay")
+			ctl.inst.add_din("contactor")
+			ctl.inst.add_din("hdo")
 			_refresh()
 		elif shot_name == "detail_panel":
 			_build_detail_panel()

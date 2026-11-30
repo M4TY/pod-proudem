@@ -31,12 +31,12 @@
 ## Co ve hře děláš
 
 - 🏠 **Navrhneš rozvod v půdorysu.** Zásuvky (i venkovní IP44), vypínače (ř. 1, 5, 6, 7), tlačítka, světla, bojler, krabice a kabely CYKY 3×1,5 až 3×10.
-- 🔌 **Zapojíš každou žílu.** V detailu krabice spojuješ vodiče WAGO svorkami, v rozvodnici skládáš na DIN lištu hlavní vypínač, chránič, jističe B/C, chráničojističe, svodič přepětí, schodišťový automat a impulzní relé.
+- 🔌 **Zapojíš každou žílu.** V detailu krabice spojuješ vodiče WAGO svorkami, v rozvodnici skládáš na DIN lištu hlavní vypínač, chránič, jističe B/C, chráničojističe, svodič přepětí, schodišťový automat, impulzní relé, stykač a přijímač HDO.
 - ⚡ **Pustíš do toho proud.** Skutečná inženýrská simulace: proudy, úbytky napětí, charakteristiky jističů, reziduální proud chrániče, oteplení kabelů.
 - 🧪 **Změříš to jako revizák.** Zkoušečka, dvoupólová zkoušečka, multimetr, ohmmetr, klešťový ampérmetr a revizní přístroj (impedance smyčky, izolační odpor, test chrániče).
 - 💥 **Chyby mají následky.** Zkrat vybaví jistič, únik vybaví chránič, přetížený kabel se hřeje. Práce pod napětím skončí ránou. Tlačítko „Proč to nefunguje?“ vysvětlí proč.
 - 🧊 **Prohlédneš si dům ve 3D.** Izometrický pohled s průhlednými předními stěnami, svítícími světly a kabely schovanými ve zdech. Vypínače a spotřebiče jdou ovládat přímo ve 3D.
-- 📋 **Plníš zakázky po kapitolách.** Kapitola 1 má šest zakázek v kuchyni a bytě. Kapitola 2 tě pošle do garáže s dílnou: venkovní zásuvka, dlouhý přívod přes dvůr s úbytkem napětí, bojler, svodič přepětí, světla na tlačítka přes schodišťový automat a impulzní relé, vždy spolu s opravou závady po někom jiném. Hodnotí se hvězdami, kontroluje se funkce i bezpečnost.
+- 📋 **Plníš zakázky po kapitolách.** Kapitola 1 má šest zakázek v kuchyni a bytě. Kapitola 2 tě pošle do garáže s dílnou: venkovní zásuvka, dlouhý přívod přes dvůr s úbytkem napětí, bojler, svodič přepětí, světla na tlačítka přes schodišťový automat a impulzní relé, bojler na nízký tarif přes stykač a HDO, vždy spolu s opravou závady po někom jiném. Hodnotí se hvězdami, kontroluje se funkce i bezpečnost.
 - 💾 **Ukládáš rozpracované stavby** do souborů `.elektro`. Automatické ukládání, Zpět/Znovu (⌘Z) a elektroměr, který počítá kWh i korunu.
 
 ## Ukázky
