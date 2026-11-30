@@ -634,7 +634,7 @@ func submit_job(progress: JobProgress) -> Dictionary:
 ## True when the plan has rooms or doors that no catalogue map has (a hand-painted plan).
 func _plan_painted() -> bool:
 	var cur: Dictionary = inst.plan.to_dict()
-	for id: String in [FloorPlan.PLAN_KITCHEN, FloorPlan.PLAN_FLAT, FloorPlan.PLAN_EMPTY]:
+	for id: String in [FloorPlan.PLAN_KITCHEN, FloorPlan.PLAN_FLAT, FloorPlan.PLAN_GARAGE, FloorPlan.PLAN_EMPTY]:
 		if FloorPlan.create(id).to_dict() == cur:
 			return false
 	return true

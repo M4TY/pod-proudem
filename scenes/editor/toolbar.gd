@@ -56,8 +56,11 @@ func setup(ctl_: EditorController) -> void:
 		for sw: Array in pair:
 			_add(srow, tr(sw[0]), EditorTool.Tool.PLACE, sw[1], sw[1], true)
 			(_entries[-1]["button"] as Button).tooltip_text = tr("Vypínač %s") % tr(sw[0])
-	_add(box, tr("Světlo"), EditorTool.Tool.PLACE, "light", "light")
-	_add(box, tr("Krabice"), EditorTool.Tool.PLACE, "junction_box", "junction_box")
+	var lrow: HBoxContainer = HBoxContainer.new()
+	lrow.add_theme_constant_override("separation", 4)
+	box.add_child(lrow)
+	_add(lrow, tr("Světlo"), EditorTool.Tool.PLACE, "light", "light", true)
+	_add(lrow, tr("Krabice"), EditorTool.Tool.PLACE, "junction_box", "junction_box", true)
 	# after the first nine entries, so the 1–9 hotkeys of the older tools stay the same
 	var xrow: HBoxContainer = HBoxContainer.new()
 	xrow.add_theme_constant_override("separation", 4)

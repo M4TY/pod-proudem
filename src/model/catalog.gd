@@ -72,6 +72,7 @@ const _APPLIANCES: Dictionary = {
 	"kettle": {"name": "Rychlovarná konvice", "power": 2200.0, "fault_r": 0.0},
 	"heater": {"name": "Přímotop", "power": 2000.0, "fault_r": 0.0},
 	"washer": {"name": "Pračka", "power": 2200.0, "fault_r": 0.0},
+	"welder": {"name": "Svářečka", "power": 3500.0, "fault_r": 0.0},
 	"lamp": {"name": "Lampička", "power": 40.0, "fault_r": 0.0},
 	"washer_faulty": {"name": "Vadná pračka", "power": 2200.0, "fault_r": 2000.0},
 }

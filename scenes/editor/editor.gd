@@ -55,6 +55,7 @@ const PICKER_FONT_SIZE: int = 26
 const MAP_CHOICES: Array = [
 	["Kuchyň + chodba", FloorPlan.PLAN_KITCHEN],
 	["Byt 2+kk", FloorPlan.PLAN_FLAT],
+	["Garáž s dílnou", FloorPlan.PLAN_GARAGE],
 	["Prázdný pozemek — namaluj si byt", FloorPlan.PLAN_EMPTY],
 ]
 
@@ -171,6 +172,8 @@ func _ready() -> void:
 			_refresh()
 		elif shot_name == "main_menu":
 			_show_menu(true)
+		elif shot_name == "garage_plan":
+			_choose_map(FloorPlan.PLAN_GARAGE)
 		elif shot_name == "flat_2kk":
 			_choose_map(FloorPlan.PLAN_FLAT)
 		elif shot_name == "job_list":
