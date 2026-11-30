@@ -24,6 +24,7 @@ const _DEVICES: Dictionary = {
 	"switch_5": {"name": "Vypínač řaz. 5", "terminals": ["L", "1", "2"], "height": 1.2, "price": 150.0, "wall": true},
 	"switch_6": {"name": "Vypínač řaz. 6", "terminals": ["C", "1", "2"], "height": 1.2, "price": 130.0, "wall": true},
 	"switch_7": {"name": "Vypínač řaz. 7", "terminals": ["A1", "A2", "B1", "B2"], "height": 1.2, "price": 200.0, "wall": true},
+	"button": {"name": "Tlačítko (zapíná jen při stisku)", "terminals": ["L", "1"], "height": 1.2, "price": 110.0, "wall": true},
 	"socket_outdoor": {"name": "Venkovní zásuvka IP44", "terminals": ["L", "N", "PE"], "height": 0.4, "price": 160.0, "wall": true},
 	"boiler": {"name": "Bojler 80 l (2 kW)", "terminals": ["L", "N", "PE"], "height": 1.6, "price": 4500.0, "wall": true},
 	"light": {"name": "Stropní světlo 60 W", "terminals": ["L", "N", "PE"], "height": 2.6, "price": 400.0, "wall": false},
@@ -39,6 +40,9 @@ const _DIN: Dictionary = {
 	"rcbo_b20": {"name": "Chráničojistič B20/30 mA", "terminals": ["L_in", "L_out", "N_in", "N_out"], "price": 1100.0, "prefix": "rb20_", "rating": 20.0, "kind": "rcbo", "modules": 2, "curve": "B", "residual": 0.03},
 	# surge protection T1+T2 (L-N and N-PE): L and N on top, PE below; passes no current
 	"spd": {"name": "Svodič přepětí T1+T2", "terminals": ["L_in", "N_in", "PE"], "price": 1900.0, "prefix": "spd", "kind": "spd", "modules": 2},
+	# relays driven by push-buttons; the lever switches the contact by hand
+	"stair_timer": {"name": "Schodišťový automat", "terminals": ["L_in", "N_in", "3", "out"], "price": 650.0, "prefix": "aut", "kind": "relay", "relay": "timer", "modules": 2},
+	"impulse_relay": {"name": "Impulzní relé", "terminals": ["A1_in", "L_in", "A2", "out"], "price": 550.0, "prefix": "ir", "kind": "relay", "relay": "impulse", "modules": 2},
 	"breaker_b6": {"name": "Jistič B6", "terminals": ["in", "out"], "price": 120.0, "prefix": "b6_", "rating": 6.0, "kind": "breaker", "modules": 1, "curve": "B"},
 	"breaker_b10": {"name": "Jistič B10", "terminals": ["in", "out"], "price": 120.0, "prefix": "b10_", "rating": 10.0, "kind": "breaker", "modules": 1, "curve": "B"},
 	"breaker_b13": {"name": "Jistič B13", "terminals": ["in", "out"], "price": 120.0, "prefix": "b13_", "rating": 13.0, "kind": "breaker", "modules": 1, "curve": "B"},
@@ -142,6 +146,8 @@ static func din_short(type_id: String) -> String:
 			return "%s/%s%d" % [TranslationServer.translate("FI"), d["curve"], int(d["rating"])]
 		"spd":
 			return "SPD"
+		"relay":
+			return TranslationServer.translate("AUT") if d["relay"] == "timer" else TranslationServer.translate("IR")
 	return type_id
 
 

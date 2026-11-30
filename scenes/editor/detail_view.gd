@@ -443,7 +443,10 @@ func _build_menu(d: PlacedDevice) -> void:
 		_menu_breaker_row(tr("Jistič B:"), "B")
 		_menu_breaker_row(tr("Jistič C:"), "C")
 		_menu_rcbo_row(tr("Chráničojistič:"))
-		_menu_button(tr("Svodič přepětí"), func() -> void: dc.add_din("spd"))
+		var extra: HBoxContainer = _menu_row()
+		_menu_button(tr("Svodič přepětí"), func() -> void: dc.add_din("spd"), extra)
+		_menu_button(tr("Automat"), func() -> void: dc.add_din("stair_timer"), extra)
+		_menu_button(tr("Impulzní relé"), func() -> void: dc.add_din("impulse_relay"), extra)
 		# one row of three jumper buttons: the colour is the wire colour (L brown, N blue, PE green-yellow)
 		var jumpers: HBoxContainer = _menu_row()
 		var jl: Label = Label.new()
@@ -469,7 +472,7 @@ func _build_menu(d: PlacedDevice) -> void:
 		_menu.add_child(HSeparator.new())
 		_typical_button = _menu_button(tr("Vložit typickou sestavu"), func() -> void: dc.insert_typical())
 		_menu_help(tr("Páčka na přístroji = zapnout / vypnout. × = odebrat přístroj. Táhni přístroj = přesunout ho na liště."))
-	elif d.type_id in ["junction_box", "socket", "socket_outdoor", "boiler", "light"] or d.type_id.begins_with("switch"):
+	elif d.type_id in ["junction_box", "socket", "socket_outdoor", "boiler", "button", "light"] or d.type_id.begins_with("switch"):
 		_menu_label(tr("Přidat svorku:"))
 		_menu_button(tr("Přidat WAGO 3"), func() -> void: dc.add_wago("wago_3"))
 		_menu_button(tr("Přidat WAGO 5"), func() -> void: dc.add_wago("wago_5"))
@@ -779,9 +782,10 @@ func _short(p: Dictionary) -> String:
 	var id: String = p["id"]
 	var parts: PackedStringArray = id.split("/")
 	if parts.size() == 3:
-		if parts[2] == "PE":
-			return "PE"
-		return parts[2].get_slice("_", 0) if parts[2].contains("_") else "L"
+		var t0: String = parts[2]
+		if t0.contains("_"):
+			return t0.get_slice("_", 0)
+		return "L" if t0 in ["in", "out"] else t0  # breaker in/out carry L; PE, A2, 3 are named
 	return p["label"]
 
 
@@ -790,8 +794,8 @@ func _full_label(p: Dictionary) -> String:
 	var parts: PackedStringArray = id.split("/")
 	if parts.size() == 3:
 		var t: String = parts[2]
-		if t == "PE":
-			return "%s – PE" % str(p["label"]).trim_suffix(" " + t)
+		if not t.contains("_") and not t in ["in", "out"]:  # PE, coil A2, trigger 3
+			return "%s – %s" % [str(p["label"]).trim_suffix(" " + t), t]
 		var side: String = tr("vstup") if t.ends_with("in") else tr("výstup")
 		var conductor: String = t.get_slice("_", 0) if t.contains("_") else "L"
 		return "%s – %s %s" % [str(p["label"]).trim_suffix(" " + t), conductor, side]
@@ -1160,6 +1164,9 @@ func _draw_modules(hov: Dictionary) -> void:
 			rating = "%d A" % int(spec["rating"])
 		elif kind in ["rcd", "rcbo"]:
 			rating = "30 mA"
+		elif kind == "relay" and str(spec["relay"]) == "timer":
+			var left: float = float(ctl.device_state(id).get("remaining", 0.0))
+			rating = "%d s" % ceili(left) if left > 0.0 else "%d s" % int(Relay.STAIR_TIME)
 		# the × shows only while the mouse is over this device, so a narrow breaker keeps its whole
 		# width for the label ("B10" on a laptop screen)
 		var show_x: bool = dc.mode == DetailController.DetailMode.WIRE and not _covered() \

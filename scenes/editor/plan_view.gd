@@ -242,7 +242,8 @@ func _toggles_on_click(w: Vector2) -> bool:
 	if dev == "":
 		return false
 	var d: PlacedDevice = ctl.inst.devices[dev]
-	return d.type_id.begins_with("switch") or (Catalog.is_socket(d.type_id) and not d.appliance.is_empty())
+	return d.type_id.begins_with("switch") or d.type_id == "button" \
+			or (Catalog.is_socket(d.type_id) and not d.appliance.is_empty())
 
 
 func _process(delta: float) -> void:
@@ -727,6 +728,11 @@ static func draw_marker(ci: CanvasItem, type_id: String, c: Vector2, r: float, l
 			var lid: Vector2 = wall_dir.normalized() * r * 1.1
 			var up: Vector2 = Vector2(-wall_dir.y, wall_dir.x).normalized() * r * 0.75
 			ci.draw_line(c - lid - up, c + lid - up, ink, lw * 1.4, true)
+		"button":  # square plate with a round push-button
+			var bh: float = r * 0.9
+			ci.draw_rect(Rect2(c - Vector2(bh, bh), Vector2(bh, bh) * 2.0), fill)
+			ci.draw_rect(Rect2(c - Vector2(bh, bh), Vector2(bh, bh) * 2.0), ink, false, lw)
+			ci.draw_circle(c, r * 0.45, ink)
 		"boiler":  # tall tank with a heating coil
 			var bw: float = r * 0.8
 			var bh: float = r * 1.25
@@ -828,6 +834,8 @@ static func label_for(inst: Installation, d: PlacedDevice) -> String:
 			letter = "VZ"
 		"boiler":
 			letter = "B"
+		"button":
+			letter = "T"
 		"light":
 			letter = "S"
 		"junction_box":

@@ -24,7 +24,7 @@ static func build(inst: Installation) -> Circuit:
 				c.add(Load.new(d.id, d.id + "/L", d.id + "/N", 60.0))
 			"boiler":
 				c.add(Load.new(d.id, d.id + "/L", d.id + "/N", Catalog.BOILER_POWER))
-			"switch_1":
+			"switch_1", "button":
 				_add_switch(c, d, SwitchElement.Kind.SINGLE_1)
 			"switch_5":
 				_add_switch(c, d, SwitchElement.Kind.SERIES_5)
@@ -83,6 +83,14 @@ static func _add_panel(c: Circuit, d: PlacedDevice) -> void:
 				c.add(rcd)
 				for t: String in Catalog.din("rcd")["terminals"]:
 					c.connect_terminals(p + t, id + "." + t)
+			"relay":
+				var timer: bool = str(Catalog.din(dn["type"])["relay"]) == "timer"
+				var rel: Relay = Relay.new(id, Relay.Kind.TIMER if timer else Relay.Kind.IMPULSE)
+				c.add(rel)
+				c.connect_terminals(p + ("3" if timer else "A1_in"), rel.coil_in())
+				c.connect_terminals(p + ("N_in" if timer else "A2"), rel.coil_ref())
+				c.connect_terminals(p + "L_in", rel.contact_in())
+				c.connect_terminals(p + "out", rel.contact_out())
 			"rcbo":
 				var rspec: Dictionary = Catalog.din(dn["type"])
 				var rb: Rcd = Rcd.new(id, 40.0, float(rspec["residual"]))
@@ -122,6 +130,9 @@ static func display_name(inst: Installation, sim_id: String) -> String:
 				"rcd":
 					if sim_id == did:
 						return _tr("Chránič")
+				"relay":
+					if sim_id == did:
+						return str(Catalog.din(dn["type"])["name"])
 				"main_switch":
 					if sim_id == did + ".l" or sim_id == did + ".n":
 						return _tr("Hlavní vypínač")
@@ -142,7 +153,7 @@ static func display_name(inst: Installation, sim_id: String) -> String:
 	if inst.devices.has(dev_id) and dev_id != Installation.PANEL_ID:
 		var d: PlacedDevice = inst.devices[dev_id]
 		if suffix.is_empty():
-			if d.type_id in ["light", "socket", "socket_outdoor", "boiler", "junction_box"] or d.type_id.begins_with("switch"):
+			if d.type_id in ["light", "socket", "socket_outdoor", "boiler", "button", "junction_box"] or d.type_id.begins_with("switch"):
 				return _device_name(inst, dev_id)
 		elif Catalog.is_socket(d.type_id) and not d.appliance.is_empty():
 			var spec: Dictionary = Catalog.appliance(d.appliance)
@@ -163,6 +174,8 @@ static func _device_name(inst: Installation, dev_id: String) -> String:
 			return "%s %s" % [_tr("Venkovní zásuvka"), ordinal(inst, d)]
 		"boiler":
 			return "%s %s" % [_tr("Bojler"), ordinal(inst, d)]
+		"button":
+			return "%s %s" % [_tr("Tlačítko"), ordinal(inst, d)]
 		"junction_box":
 			return "%s %s" % [_tr("Krabice"), ordinal(inst, d)]
 	if d.type_id.begins_with("switch"):

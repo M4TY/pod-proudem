@@ -144,6 +144,10 @@ func _build_device(d: PlacedDevice) -> void:
 				_set_color(btn, "font_hover_color", COL_ON if on else COL_OFF)})
 	if d.type_id.begins_with("switch"):
 		_hint(tr("Klikni Rukou na vypínač = přepnout."))
+	if d.type_id == "button":
+		var press: Button = _button(tr("Stisknout"))
+		press.pressed.connect(func() -> void: ctl.press_button(id))
+		_hint(tr("Tlačítko sepne jen na okamžik. Samo nic nerozsvítí — ovládá schodišťový automat nebo impulzní relé v rozvaděči."))
 	if d.type_id == "light" or Catalog.is_socket(d.type_id):
 		var why: Button = _button(tr("Proč to nefunguje?"))
 		why.pressed.connect(diagnose)
@@ -152,14 +156,14 @@ func _build_device(d: PlacedDevice) -> void:
 		_content.add_child(_diag_box)
 		if _diag_for == id:
 			_fill_diagnosis()
-	if d.type_id in ["light", "socket", "socket_outdoor", "boiler", "junction_box"] or d.type_id.begins_with("switch"):
+	if d.type_id in ["light", "socket", "socket_outdoor", "boiler", "button", "junction_box"] or d.type_id.begins_with("switch"):
 		var feeders: Array[String] = Diagnostics.breakers_of(ctl, id)
 		if feeders.is_empty():
 			_label(tr("Okruh: nenapojeno na jistič"))
 		else:
 			_label(tr("Okruh: %s") % CircuitBuilder.display_name(ctl.inst, feeders[0]))
 			_circuit_button(feeders[0])
-	if d.type_id in ["junction_box", "socket", "socket_outdoor", "boiler", "light", "panel"] or d.type_id.begins_with("switch"):
+	if d.type_id in ["junction_box", "socket", "socket_outdoor", "boiler", "button", "light", "panel"] or d.type_id.begins_with("switch"):
 		var b: Button = _button(tr("Otevřít detail"))
 		b.pressed.connect(func() -> void: ctl.open_detail(id))
 		_hint(tr("(nebo dvojklik na prvek)"))

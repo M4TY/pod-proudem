@@ -2,7 +2,7 @@ extends PanelContainer
 ## Left tool palette. Each button shows the same symbol as the plan; the active tool is highlighted.
 
 const PlanView := preload("res://scenes/editor/plan_view.gd")
-const BUTTON_HEIGHT: int = 48
+const BUTTON_HEIGHT: int = 44  # 44, not 48: the whole palette fits 900 px without scrolling
 const ICON_W: float = 44.0
 const COL_ACTIVE := Color(0.13, 0.42, 0.85)
 const COL_KEY := Color(1, 1, 1, 0.45)
@@ -69,6 +69,8 @@ func setup(ctl_: EditorController) -> void:
 	(_entries[-1]["button"] as Button).tooltip_text = tr("Venkovní zásuvka IP44")
 	_add(xrow, tr("Bojler"), EditorTool.Tool.PLACE, "boiler", "boiler", true)
 	(_entries[-1]["button"] as Button).tooltip_text = tr("Bojler 80 l, 2 kW, připojený napevno")
+	_add(box, tr("Tlačítko"), EditorTool.Tool.PLACE, "button", "button")
+	(_entries[-1]["button"] as Button).tooltip_text = tr("Tlačítko pro schodišťový automat nebo impulzní relé")
 	_section(box, tr("Kabely a vodiče"))
 	# cables share rows (two per row) so the whole palette fits without scrolling
 	for pair: Array in CABLE_ROWS:

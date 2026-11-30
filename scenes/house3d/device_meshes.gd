@@ -40,6 +40,15 @@ static func make(type_id: String, id: String) -> Node3D:
 			root.add_child(_mesh(_box(s), COL_PANEL))
 			var door: MeshInstance3D = _mesh(_box(Vector3(s.x - 0.06, s.y - 0.06, s.z + 0.01)), COL_PANEL_DOOR)
 			root.add_child(door)
+		"button":  # white plate with a round push-button
+			root.add_child(_mesh(_box(s), COL_PLATE))
+			var knob: CylinderMesh = CylinderMesh.new()
+			knob.top_radius = 0.025
+			knob.bottom_radius = 0.025
+			knob.height = s.z + 0.014
+			var k: MeshInstance3D = _mesh(knob, COL_ROCKER.darkened(0.15))
+			k.rotation.x = PI / 2.0
+			root.add_child(k)
 		"socket_outdoor":  # grey-blue box with a lid on top
 			root.add_child(_mesh(_box(s), COL_OUTDOOR))
 			var lid: MeshInstance3D = _mesh(_box(Vector3(s.x + 0.01, 0.02, s.z + 0.03)), COL_OUTDOOR.darkened(0.25))

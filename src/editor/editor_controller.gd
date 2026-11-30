@@ -281,6 +281,8 @@ func use_device(id: String, index: int = 0) -> void:
 	selected = id
 	if d.type_id.begins_with("switch"):
 		toggle_switch(id, index)
+	elif d.type_id == "button":
+		press_button(id)
 	elif Catalog.is_socket(d.type_id) and not d.appliance.is_empty():
 		_sync()
 		var load_el: Load = sim.circuit.get_element(id + CircuitBuilder.APPLIANCE_ELEMENT_SUFFIX) as Load
@@ -832,6 +834,20 @@ func toggle_switch(device_id: String, index: int = 0) -> void:
 	sound("switch")
 
 
+## A push-button press: its contact closes for one settled solution (the relays see the pulse) and
+## opens again, whatever the game speed or pause.
+func press_button(device_id: String) -> void:
+	_sync()
+	var sw: SwitchElement = sim.circuit.get_element(device_id) as SwitchElement
+	if sw == null:
+		return
+	sw.toggle()
+	record_events(sim.step(0.0))
+	sw.toggle()
+	record_events(sim.step(0.0))
+	sound("switch")
+
+
 func toggle_din(din_id: String) -> void:
 	_sync()
 	var panel: PlacedDevice = inst.devices[Installation.PANEL_ID]
@@ -840,6 +856,12 @@ func toggle_din(din_id: String) -> void:
 		if dn["id"] == din_id:
 			type = str(Catalog.din(dn["type"]).get("kind", ""))
 	if type == "spd" or type == "":  # a surge protection device has no lever
+		return
+	if type == "relay":  # the lever switches the contact by hand
+		var rel: Relay = sim.circuit.get_element(din_id) as Relay
+		if rel != null:
+			rel.toggle()
+			sound("switch")
 		return
 	if type == "main_switch":
 		var l: SwitchElement = sim.circuit.get_element(din_id + ".l") as SwitchElement
@@ -1012,4 +1034,7 @@ func device_state(id: String) -> Dictionary:
 	if el is Rcd:
 		var r: Rcd = el as Rcd
 		return {"closed": r.closed, "current": r.current}
+	if el is Relay:
+		var rl: Relay = el as Relay
+		return {"closed": rl.on, "remaining": rl.remaining}
 	return {}

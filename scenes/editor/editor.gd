@@ -126,6 +126,7 @@ func _ready() -> void:
 			_acceptance_ids()
 			_demo_place("socket_outdoor", Vector2(0.0, 2.5))
 			_demo_place("boiler", Vector2(0.0, 1.2))
+			_demo_place("button", Vector2(1.0, 3.5))
 			if shot_name == "new_devices3d":
 				set_view_3d(true)
 		elif shot_name == "panel_spd":  # panel detail with a surge protection device wired L, N, PE
@@ -136,6 +137,11 @@ func _ready() -> void:
 				var j: String = ctl.inst.add_jumper(w[0])
 				ctl.inst.connect_wire(j + "/a", pp + w[1])
 				ctl.inst.connect_wire(j + "/b", pp + spd + w[2])
+			_refresh()
+		elif shot_name == "panel_relays":  # panel detail with a staircase timer and an impulse relay
+			_build_detail_panel()
+			ctl.inst.add_din("stair_timer")
+			ctl.inst.add_din("impulse_relay")
 			_refresh()
 		elif shot_name == "detail_panel":
 			_build_detail_panel()
