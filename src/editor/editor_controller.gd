@@ -295,6 +295,9 @@ func _click_place(p: Vector2) -> void:
 	if place_type.is_empty():
 		message = tr("Nejdřív vyberte, co chcete položit.")
 		return
+	if not job_id.is_empty() and Catalog.has_din_rail(place_type):
+		message = tr("V zakázce se další rozvaděč nepřidává — pracuje se s tím, co v domě je.")
+		return
 	var h: Dictionary = hover(p)
 	if h["kind"] == "occupied":
 		selected = h["device"]

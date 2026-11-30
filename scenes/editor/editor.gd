@@ -154,6 +154,13 @@ func _ready() -> void:
 			_build_cable_hint()
 		elif shot_name == "detail_multimeter":
 			_build_detail_multimeter()
+		elif shot_name == "revision_hint":  # RCD test with the probes the wrong way round: a long hint
+			_build_detail_panel()
+			detail.set_mode(DetailController.DetailMode.REVISION)
+			detail.dc.set_revision_test(DetailController.RevisionTest.RCD)
+			detail.dc.probe("panel/bar.PE")
+			detail.dc.probe("panel/fi1/L_out")
+			_refresh()
 		elif shot_name == "detail_revision":
 			_build_detail_revision()
 		elif shot_name == "plan_clamp":
