@@ -36,7 +36,7 @@ func _init() -> void:
 	centre.add_child(box)
 
 	var title: Label = Label.new()
-	title.text = "ElektroGame"
+	title.text = "Pod proudem"
 	title.add_theme_font_size_override("font_size", TITLE_FONT_SIZE)
 	title.add_theme_color_override("font_color", ACCENT)
 	var title_row: HBoxContainer = Icons.row("bolt", TITLE_FONT_SIZE, ACCENT, title, 12)

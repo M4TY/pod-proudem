@@ -60,6 +60,8 @@ const MAP_CHOICES: Array = [
 
 
 func _ready() -> void:
+	if not OS.get_cmdline_user_args().has("--shot"):
+		UserDataMigration.run()  # before anything reads saves, progress or settings
 	ctl = EditorController.new(Installation.new_default())
 	sfx = Sfx.new()
 	add_child(sfx)
@@ -261,7 +263,7 @@ func _build_ui() -> void:
 	_dialog = FileDialog.new()
 	_dialog.use_native_dialog = true
 	_dialog.access = FileDialog.ACCESS_FILESYSTEM
-	_dialog.add_filter("*.%s ; %s" % [SaveFile.EXTENSION, tr("Stavba ElektroGame")])
+	_dialog.add_filter("*.%s ; %s" % [SaveFile.EXTENSION, tr("Stavba Pod proudem")])
 	_dialog.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
 	_dialog.file_selected.connect(_on_file_selected)
 	add_child(_dialog)

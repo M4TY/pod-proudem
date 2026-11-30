@@ -96,11 +96,11 @@ static func read(path: String) -> Dictionary:
 	var json: JSON = JSON.new()
 	var parsed: Variant = json.data if json.parse(text) == OK else null
 	if not parsed is Dictionary or (parsed as Dictionary).get("format") != FORMAT:
-		fail["error"] = TranslationServer.translate("Toto není soubor stavby ElektroGame.")
+		fail["error"] = TranslationServer.translate("Toto není soubor stavby hry Pod proudem.")
 		return fail
 	var data: Dictionary = parsed
 	if not data.get("installation") is Dictionary:
-		fail["error"] = TranslationServer.translate("Toto není soubor stavby ElektroGame.")
+		fail["error"] = TranslationServer.translate("Toto není soubor stavby hry Pod proudem.")
 		return fail
 	var res: Dictionary = InstallationIO.from_dict(data["installation"])
 	if not bool(res["ok"]):
