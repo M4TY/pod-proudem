@@ -282,7 +282,7 @@ func sync_state() -> void:
 		m.emission = COL_LAMP
 		m.emission_energy_multiplier = 2.5 if lit else 0.0
 	for cid: String in _cables:
-		(_cables[cid] as StandardMaterial3D).albedo_color = PlanViewScript.STATE_COLORS[ctl.cable_state(cid)]
+		(_cables[cid] as StandardMaterial3D).albedo_color = PlanViewScript.STATE_COLORS[ctl.shown_cable_state(cid)]
 	for id: String in _devices:
 		var sw: SwitchElement = ctl.sim.circuit.get_element(id) as SwitchElement
 		if sw == null:

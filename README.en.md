@@ -38,6 +38,7 @@
 - 💥 **Mistakes have consequences.** A short trips the breaker, a leak trips the RCD, an overloaded cable heats up. Working on a live circuit gives you a shock. "Why doesn't it work?" explains the cause.
 - 🧊 **Walk around the house in 3D.** An isometric view with see-through front walls, glowing lamps and cables hidden inside the walls. Switches and appliances work right in the 3D view.
 - 📋 **Take jobs, chapter by chapter.** Chapter 1 has six jobs in a kitchen and a flat. Chapter 2 sends you to a garage with a workshop: an outdoor socket, a long feed across the yard with voltage drop, a boiler, a surge protection device and push-button lights on a staircase timer and an impulse relay, and a boiler on the night tariff through a contactor and an HDO receiver, and finally a garden cabin with its own sub-panel, each together with a fault someone else left behind. Jobs are rated with stars and check both function and safety.
+- ☠️ **Hardcore mode** (in the main menu): nothing on screen shows what is live, no cable colours, no bolts on terminals, no voltages in the inspector. Only the instruments tell you. Any shock kills: a job starts again, a free build goes one step back.
 - 💾 **Save your builds** as `.elektro` files. Autosave, undo/redo (⌘Z) and an energy meter that counts kWh and Czech crowns.
 
 ## Screenshots

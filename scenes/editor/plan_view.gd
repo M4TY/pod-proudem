@@ -427,7 +427,7 @@ func _draw_cables(hov: Dictionary) -> void:
 	var hl: Dictionary = ctl.highlight()
 	for cid: String in ctl.inst.cables:
 		var pts: PackedVector2Array = _polyline(ctl.inst.cables[cid])
-		var col: Color = STATE_COLORS[ctl.cable_state(cid)]
+		var col: Color = STATE_COLORS[ctl.shown_cable_state(cid)]
 		var dimmed: bool = false
 		var emph: bool = cid == ctl.selected or cid == hovered
 		var width: float = 6.0 if emph else 4.0
@@ -909,6 +909,9 @@ func _draw_place_preview(hov: Dictionary) -> void:
 
 
 func _draw_legend() -> void:
+	if ctl.hardcore:  # nothing on screen tells where the electricity is
+		_legend_rect = Rect2()
+		return
 	var font: Font = get_theme_default_font()
 	var items: Array = [
 		[STATE_COLORS[EditorController.CableState.DEAD], tr("bez napětí")],

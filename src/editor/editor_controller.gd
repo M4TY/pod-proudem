@@ -805,6 +805,37 @@ func clear_shock() -> void:
 	last_shock = null
 
 
+# ---- hardcore mode ----
+
+## Hardcore: the screen never shows where the electricity is (cable colours, live bolts, voltages);
+## only the instruments tell. Any electric shock kills (`dead`), see revive().
+var hardcore: bool = false
+var dead: bool = false
+
+
+## Whether the UI may show live / dead state (false in hardcore mode).
+func show_live() -> bool:
+	return not hardcore
+
+
+## Cable state for drawing: in hardcore mode every cable looks dead.
+func shown_cable_state(cable_id: String) -> int:
+	return CableState.DEAD if hardcore else cable_state(cable_id)
+
+
+## After a fatal shock: a job starts again from its start installation, a free build goes one step
+## back (before the touch).
+func revive() -> void:
+	if not dead:
+		return
+	dead = false
+	last_shock = null
+	if not job_id.is_empty():
+		start_job(job_id)
+	else:
+		undo()
+
+
 ## Appends to the event log, keeping only the newest EVENT_LOG_SIZE.
 func record_events(evs: Array[SimEvent]) -> void:
 	events.append_array(evs)

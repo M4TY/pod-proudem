@@ -276,6 +276,8 @@ func _shock_note(live_targets: Array[String]) -> String:
 		batch.append_array(ctl.sim.step(0.0))
 		ctl.record_events(batch)
 		ctl.last_shock = shock
+		if ctl.hardcore:  # hardcore: any shock is fatal
+			ctl.dead = true
 		return EventText.describe(shock, ctl.inst, batch)
 	return ""
 

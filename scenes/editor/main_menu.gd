@@ -7,6 +7,10 @@ signal new_requested
 signal jobs_requested
 signal open_requested
 signal quit_requested
+signal hardcore_toggled(on: bool)
+
+var _hardcore_button: Button
+var _hardcore: bool = false
 
 const BUTTON_SIZE: Vector2 = Vector2(560, 84)
 const BUTTON_FONT_SIZE: int = 32
@@ -31,7 +35,7 @@ func _init() -> void:
 	centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(centre)
 	var box: VBoxContainer = VBoxContainer.new()
-	box.add_theme_constant_override("separation", 18)
+	box.add_theme_constant_override("separation", 12)  # six buttons + note must clear the hazard stripe
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	centre.add_child(box)
 
@@ -57,6 +61,17 @@ func _init() -> void:
 	_button(box, tr("Nová stavba"), new_requested, false, "plus")
 	_button(box, tr("Zakázky"), jobs_requested, false, "toolbox")
 	_button(box, tr("Otevřít…"), open_requested, false, "folder")
+	_hardcore_button = Button.new()
+	_hardcore_button.custom_minimum_size = BUTTON_SIZE
+	_hardcore_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_hardcore_button.add_theme_font_size_override("font_size", BUTTON_FONT_SIZE)
+	_hardcore_button.focus_mode = Control.FOCUS_NONE
+	_hardcore_button.tooltip_text = tr("Hardcore: nikde neuvidíš, co je pod napětím — jen přístroji. Každá rána proudem zabije.")
+	_hardcore_button.pressed.connect(func() -> void:
+		set_hardcore(not _hardcore)
+		hardcore_toggled.emit(_hardcore))
+	box.add_child(_hardcore_button)
+	set_hardcore(false)
 	_button(box, tr("Konec"), quit_requested, false, "power")
 
 	_note = Label.new()
@@ -71,6 +86,16 @@ func open(can_continue: bool, note: String) -> void:
 	_continue_button.visible = can_continue
 	_note.text = note
 	visible = true
+
+
+## Shows the hardcore switch state (red while on).
+func set_hardcore(on: bool) -> void:
+	_hardcore = on
+	_hardcore_button.text = tr("Hardcore: ZAPNUTO") if on else tr("Hardcore: vypnuto")
+	Icons.set_button(_hardcore_button, "bolt", ICON_SIZE)
+	var col: Color = Color(1.0, 0.4, 0.35) if on else Color(0.75, 0.77, 0.8)
+	for fc: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+		_hardcore_button.add_theme_color_override(fc, col)
 
 
 func set_note(note: String) -> void:

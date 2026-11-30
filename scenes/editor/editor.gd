@@ -154,6 +154,13 @@ func _ready() -> void:
 			_build_cable_hint()
 		elif shot_name == "detail_multimeter":
 			_build_detail_multimeter()
+		elif shot_name == "hardcore" or shot_name == "hardcore_dead":  # the acceptance house without live hints
+			ctl.hardcore = true
+			_acceptance_ids()
+			if shot_name == "hardcore_dead":
+				ctl.dead = true
+				_show_death(tr("Rána proudem: 228 mA přes tělo — chránič nevypnul, protože proud tekl mimo něj."))
+			_refresh()
 		elif shot_name == "revision_hint":  # RCD test with the probes the wrong way round: a long hint
 			_build_detail_panel()
 			detail.set_mode(DetailController.DetailMode.REVISION)
@@ -321,7 +328,14 @@ func _build_ui() -> void:
 	menu.open_requested.connect(_open)
 	menu.jobs_requested.connect(_show_job_list)
 	menu.quit_requested.connect(_quit)
+	menu.hardcore_toggled.connect(_set_hardcore)
 	add_child(menu)
+	_build_death()
+	if not _shot_mode:  # screenshots never read the player's settings
+		var cfg: ConfigFile = ConfigFile.new()
+		if cfg.load(Sfx.SETTINGS_PATH) == OK:
+			ctl.hardcore = bool(cfg.get_value("game", "hardcore", false))
+	menu.set_hardcore(ctl.hardcore)
 	job_list = JobList.new()
 	job_list.visible = false
 	job_list.job_chosen.connect(_start_job)
@@ -556,6 +570,8 @@ func _command_key(k: InputEventKey) -> bool:
 func _refresh() -> void:
 	if ctl.last_shock != null:
 		_flash_shock()
+		if ctl.dead:
+			_show_death(EventText.describe(ctl.last_shock, ctl.inst, [] as Array[SimEvent]))
 		ctl.clear_shock()
 	_apply_view()
 	detail.refresh()
@@ -566,6 +582,71 @@ func _refresh() -> void:
 	inspector.refresh()
 	bottom.refresh()
 	plan.queue_redraw()
+
+
+## Hardcore on/off from the main menu; remembered in the settings file next to the sound switch.
+func _set_hardcore(on: bool) -> void:
+	ctl.hardcore = on
+	var cfg: ConfigFile = ConfigFile.new()
+	cfg.load(Sfx.SETTINGS_PATH)  # keep the other settings
+	cfg.set_value("game", "hardcore", on)
+	cfg.save(Sfx.SETTINGS_PATH)
+	_refresh()
+
+
+var _death: Control
+var _death_text: Label
+var _death_button: Button
+
+
+## Full-screen "the current killed you" screen of the hardcore mode (hidden until a fatal shock).
+func _build_death() -> void:
+	_death = ColorRect.new()
+	(_death as ColorRect).color = Color(0.18, 0.02, 0.02, 0.94)
+	_death.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_death.visible = false
+	add_child(_death)
+	var centre: CenterContainer = CenterContainer.new()
+	centre.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_death.add_child(centre)
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 22)
+	box.custom_minimum_size = Vector2(760, 0)
+	centre.add_child(box)
+	var title: Label = Label.new()
+	title.text = tr("Zabil tě proud.")
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 64)
+	title.add_theme_color_override("font_color", Color(1.0, 0.35, 0.3))
+	box.add_child(title)
+	_death_text = Label.new()
+	_death_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_death_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_death_text.add_theme_font_size_override("font_size", 26)
+	box.add_child(_death_text)
+	var lesson: Label = Label.new()
+	lesson.text = tr("Hardcore: před prací vypni jistič a zkoušečkou ověř, že je obvod bez napětí.")
+	lesson.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lesson.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lesson.add_theme_font_size_override("font_size", 22)
+	lesson.add_theme_color_override("font_color", Color(0.85, 0.75, 0.72))
+	box.add_child(lesson)
+	_death_button = Button.new()
+	_death_button.custom_minimum_size = Vector2(460, 72)
+	_death_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_death_button.add_theme_font_size_override("font_size", 28)
+	_death_button.focus_mode = Control.FOCUS_NONE
+	_death_button.pressed.connect(func() -> void:
+		_death.visible = false
+		ctl.revive()
+		_refresh())
+	box.add_child(_death_button)
+
+
+func _show_death(what: String) -> void:
+	_death_text.text = what
+	_death_button.text = tr("Začít zakázku znovu") if not ctl.job_id.is_empty() else tr("Vrátit se před dotek")
+	_death.visible = true
 
 
 func _flash_shock() -> void:

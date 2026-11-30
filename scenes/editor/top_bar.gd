@@ -12,6 +12,7 @@ const BUTTON_HEIGHT: int = 48
 const ICON_SIZE: int = 22
 
 var ctl: EditorController
+var _hardcore_label: Label
 var _undo_button: Button
 var _redo_button: Button
 var _plan_button: Button
@@ -55,6 +56,13 @@ func setup(ctl_: EditorController) -> void:
 	add_child(gap3)
 	_mute_button = _action("", func() -> void: mute_requested.emit(), "volume")
 	_mute_button.custom_minimum_size = Vector2(64, BUTTON_HEIGHT)
+	_hardcore_label = Label.new()
+	_hardcore_label.text = "  " + tr("HARDCORE") + "  "
+	_hardcore_label.add_theme_color_override("font_color", Color(1.0, 0.4, 0.35))
+	_hardcore_label.add_theme_font_size_override("font_size", 20)
+	_hardcore_label.tooltip_text = tr("Hardcore: nic neukazuje napětí, rána proudem zabije. Vypíná se v hlavním menu.")
+	_hardcore_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	add_child(_hardcore_label)
 	_undo_button.tooltip_text = tr("⌘Z")
 	_redo_button.tooltip_text = tr("⌘⇧Z")
 
@@ -78,5 +86,6 @@ func refresh(muted: bool = false) -> void:
 	_redo_button.disabled = not ctl.can_redo()
 	_plan_button.set_pressed_no_signal(ctl.plan_mode)
 	_view3d_button.set_pressed_no_signal(view_3d)
+	_hardcore_label.visible = ctl.hardcore
 	_plan_button.disabled = not ctl.job_id.is_empty()
 	_plan_button.tooltip_text = tr("V zakázce se půdorys nemění.") if _plan_button.disabled else ""

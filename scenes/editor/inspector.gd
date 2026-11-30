@@ -103,7 +103,7 @@ func _build_device(d: PlacedDevice) -> void:
 				_set_color(l, "font_color", COL_ON if lit else COL_MUTED))
 			_live_label(func(l: Label) -> void:
 				var st: Dictionary = ctl.device_state(id)
-				l.text = tr("Napětí: %s V   Proud: %s A") % [_num(float(st.get("voltage", 0.0)), 0), _num(float(st.get("current", 0.0)), 2)])
+				l.text = "" if ctl.hardcore else tr("Napětí: %s V   Proud: %s A") % [_num(float(st.get("voltage", 0.0)), 0), _num(float(st.get("current", 0.0)), 2)])
 		"boiler":
 			_live_label(func(l: Label) -> void:
 				var st: Dictionary = ctl.device_state(id)
@@ -112,18 +112,18 @@ func _build_device(d: PlacedDevice) -> void:
 				_set_color(l, "font_color", COL_ON if heats else COL_MUTED))
 			_live_label(func(l: Label) -> void:
 				var st: Dictionary = ctl.device_state(id)
-				l.text = tr("Napětí: %s V   Proud: %s A") % [_num(float(st.get("voltage", 0.0)), 0), _num(float(st.get("current", 0.0)), 2)])
+				l.text = "" if ctl.hardcore else tr("Napětí: %s V   Proud: %s A") % [_num(float(st.get("voltage", 0.0)), 0), _num(float(st.get("current", 0.0)), 2)])
 			_hint(tr("Bojler je připojený napevno a topí pořád, dokud má napětí."))
 		"socket", "socket_outdoor":
 			_live_label(func(l: Label) -> void:
-				l.text = tr("Napětí: %s V") % _num(float(ctl.device_state(id).get("voltage", 0.0)), 0))
+				l.text = "" if ctl.hardcore else tr("Napětí: %s V") % _num(float(ctl.device_state(id).get("voltage", 0.0)), 0))
 			_label(tr("Spotřebič:"))
 			_appliance_picker(d)
 			if not d.appliance.is_empty():
 				_live_label(func(l: Label) -> void:
 					var st: Dictionary = ctl.device_state(id)
 					var on: bool = bool(st.get("appliance_on", false))
-					l.text = (tr("Zapnutý, odebírá %s A") % _num(float(st.get("current", 0.0)), 1)) if on else tr("Vypnutý")
+					l.text = (tr("Zapnutý") if ctl.hardcore else tr("Zapnutý, odebírá %s A") % _num(float(st.get("current", 0.0)), 1)) if on else tr("Vypnutý")
 					_set_color(l, "font_color", COL_ON if on else COL_MUTED))
 				_hint(tr("Klikni Rukou na zásuvku = zapnout / vypnout spotřebič."))
 		"junction_box":
@@ -148,7 +148,7 @@ func _build_device(d: PlacedDevice) -> void:
 		var press: Button = _button(tr("Stisknout"))
 		press.pressed.connect(func() -> void: ctl.press_button(id))
 		_hint(tr("Tlačítko sepne jen na okamžik. Samo nic nerozsvítí — ovládá schodišťový automat nebo impulzní relé v rozvaděči."))
-	if d.type_id == "light" or Catalog.is_socket(d.type_id):
+	if (d.type_id == "light" or Catalog.is_socket(d.type_id)) and not ctl.hardcore:  # no hints in hardcore
 		var why: Button = _button(tr("Proč to nefunguje?"))
 		why.pressed.connect(diagnose)
 		_diag_box = VBoxContainer.new()
@@ -259,7 +259,7 @@ func _build_panel(d: PlacedDevice) -> void:
 			var st: Dictionary = ctl.device_state(din_id)
 			var closed: bool = bool(st.get("closed", false))
 			var txt: String = "%s: %s" % [din_name, tr("ZAP") if closed else tr("VYP")]
-			if closed and st.has("current"):
+			if closed and st.has("current") and not ctl.hardcore:
 				txt += "  %s A" % _num(float(st["current"]), 1)
 			btn.text = txt
 			_set_color(btn, "font_color", COL_ON if closed else COL_OFF)
@@ -288,6 +288,9 @@ func _build_cable(c: Cable) -> void:
 	_live_label(func(l: Label) -> void:
 		var texts: Array[String] = [tr("Bez napětí"), tr("Pod napětím"), tr("Hřeje se"), tr("Přetížený / poškozený")]
 		var st: int = ctl.cable_state(cid)
+		if ctl.hardcore:  # hardcore: a cable never says whether it is live
+			l.text = ""
+			return
 		l.text = texts[st]
 		_set_color(l, "font_color", [COL_MUTED, COL_ON, COL_OFF, Color(1.0, 0.35, 0.3)][st]))
 	_live_label(func(l: Label) -> void:
@@ -298,7 +301,7 @@ func _build_cable(c: Cable) -> void:
 			if w != null:
 				cur = maxf(cur, w.current)
 				iz = w.iz()
-		l.text = tr("Proud: %s A (smí max. %s A)") % [_num(cur, 1), _num(iz, 0)])
+		l.text = tr("Smí max. %s A") % _num(iz, 0) if ctl.hardcore else tr("Proud: %s A (smí max. %s A)") % [_num(cur, 1), _num(iz, 0)])
 	var wiring: Dictionary = ctl.cable_wiring(cid)
 	var from_name: String = _device_name(c.from_device)
 	var to_name: String = _device_name(c.to_device)

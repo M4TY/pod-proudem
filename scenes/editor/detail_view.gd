@@ -1342,7 +1342,7 @@ func _draw_points(hov: Dictionary) -> void:
 		var cap: int = p["capacity"]
 		var used: int = p["used"]
 		var full: bool = cap >= 0 and used >= cap
-		var live: bool = dc.live(id)
+		var live: bool = ctl.show_live() and dc.live(id)
 		var hovered: bool = str(hov.get("kind", "")) == "point" and hov["id"] == id
 		if selecting and not full:
 			c.draw_style_box(_box_style(COL_FREE, Color(0, 0, 0, 0), 0, 10), r.grow(6.0))
@@ -1466,7 +1466,7 @@ func _draw_ends(hov: Dictionary) -> void:
 		if not wired:
 			# bare copper tip of a loose conductor
 			c.draw_line(Vector2(x, tip), Vector2(x, tip - 9.0), COL_COPPER, 4.0, true)
-			if dc.live(e["id"]):
+			if ctl.show_live() and dc.live(e["id"]):
 				_bolt(Vector2(x, tip - 24.0))
 		var core: String = str(e["e"]["label"]).get_slice(" · ", 1)
 		var cw: float = _text_w(font, core, END_LABEL_SIZE)

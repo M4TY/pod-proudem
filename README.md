@@ -37,6 +37,7 @@
 - 💥 **Chyby mají následky.** Zkrat vybaví jistič, únik vybaví chránič, přetížený kabel se hřeje. Práce pod napětím skončí ránou. Tlačítko „Proč to nefunguje?“ vysvětlí proč.
 - 🧊 **Prohlédneš si dům ve 3D.** Izometrický pohled s průhlednými předními stěnami, svítícími světly a kabely schovanými ve zdech. Vypínače a spotřebiče jdou ovládat přímo ve 3D.
 - 📋 **Plníš zakázky po kapitolách.** Kapitola 1 má šest zakázek v kuchyni a bytě. Kapitola 2 tě pošle do garáže s dílnou: venkovní zásuvka, dlouhý přívod přes dvůr s úbytkem napětí, bojler, svodič přepětí, světla na tlačítka přes schodišťový automat a impulzní relé, bojler na nízký tarif přes stykač a HDO a nakonec chata s vlastní podružnou rozvodnicí, vždy spolu s opravou závady po někom jiném. Hodnotí se hvězdami, kontroluje se funkce i bezpečnost.
+- ☠️ **Hardcore mód** (zapíná se v hlavním menu): nic na obrazovce neukazuje, co je pod napětím, ani barvy kabelů, ani blesky na svorkách, ani napětí v inspektoru. Zjistíš to jen přístroji. Každá rána proudem zabije: zakázka začne znovu, ve volné stavbě se vrátíš o krok zpět.
 - 💾 **Ukládáš rozpracované stavby** do souborů `.elektro`. Automatické ukládání, Zpět/Znovu (⌘Z) a elektroměr, který počítá kWh i korunu.
 
 ## Ukázky
