@@ -350,7 +350,8 @@ func _show_menu(can_continue: bool) -> void:
 
 func _show_job_list() -> void:
 	job_result.visible = false
-	job_list.open(progress, ctl.has_free_build() and not ctl.job_id.is_empty())  # only offered from inside a job
+	# free build only offered from inside a job; open on the chapter of the job in progress
+	job_list.open(progress, ctl.has_free_build() and not ctl.job_id.is_empty(), JobCatalog.chapter_of(ctl.job_id))
 
 
 ## „Moje volná stavba“ in the job list: back to the free build, list and menu closed.

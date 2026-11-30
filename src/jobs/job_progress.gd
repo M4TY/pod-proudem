@@ -34,10 +34,26 @@ func record(id: String, stars_: int) -> bool:
 	return cfg.save(path) == OK
 
 
-## The first job is always open; every next one needs a star on the previous one.
+## The first job of an open chapter is open; every next one needs a star on the previous one.
 func unlocked(id: String) -> bool:
-	var i: int = JobCatalog.ids().find(id)
-	return i == 0 or (i > 0 and stars(JobCatalog.ids()[i - 1]) >= 1)
+	var ch: int = JobCatalog.chapter_of(id)
+	if ch < 0 or not chapter_unlocked(ch):
+		return false
+	var jobs: Array = JobCatalog.CHAPTERS[ch]["jobs"]
+	var i: int = jobs.find(id)
+	return i == 0 or stars(jobs[i - 1]) >= 1
+
+
+## Chapter 1 is always open; a later chapter once every job of the previous one has a star.
+func chapter_unlocked(index: int) -> bool:
+	if index <= 0:
+		return index == 0
+	if index >= JobCatalog.CHAPTERS.size():
+		return false
+	for id: String in JobCatalog.CHAPTERS[index - 1]["jobs"]:
+		if stars(id) < 1:
+			return false
+	return chapter_unlocked(index - 1)
 
 
 func total_earned() -> float:

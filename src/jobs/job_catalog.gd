@@ -1,12 +1,41 @@
 class_name JobCatalog
 extends RefCounted
-## The six customer jobs: briefs, budgets, requirements and start installations.
+## Customer jobs in chapters: briefs, budgets, requirements and start installations.
 
-const IDS: Array[String] = ["hall_light", "kitchen_sockets", "fix_tripping", "staircase", "fix_pe", "flat"]
+## Chapter 1 is the original six jobs (their ids are the keys of the saved progress: never change).
+const CHAPTERS: Array[Dictionary] = [
+	{"id": "ch1", "title": "Kapitola 1 · Začátky",
+			"jobs": ["hall_light", "kitchen_sockets", "fix_tripping", "staircase", "fix_pe", "flat"]},
+	{"id": "ch2", "title": "Kapitola 2 · Garáž a chata", "jobs": []},
+]
 
 
+## Every job id in chapter order.
 static func ids() -> Array[String]:
-	return IDS.duplicate()
+	var out: Array[String] = []
+	for ch: Dictionary in CHAPTERS:
+		for id: String in ch["jobs"]:
+			out.append(id)
+	return out
+
+
+## Chapters with translated titles: [{"id", "title", "jobs": Array[String]}].
+static func chapters() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for ch: Dictionary in CHAPTERS:
+		var jobs: Array[String] = []
+		for id: String in ch["jobs"]:
+			jobs.append(id)
+		out.append({"id": ch["id"], "title": _t(ch["title"]), "jobs": jobs})
+	return out
+
+
+## Index of the chapter holding the job, -1 for an unknown id.
+static func chapter_of(id: String) -> int:
+	for i: int in CHAPTERS.size():
+		if (CHAPTERS[i]["jobs"] as Array).has(id):
+			return i
+	return -1
 
 
 ## Job data, or {} for an unknown id. Text fields are translated.
