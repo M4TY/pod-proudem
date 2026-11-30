@@ -44,9 +44,15 @@ func _init() -> void:
 	_earned.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(_earned)
 
+	# the cards scroll when the window is short, so the buttons at the bottom always stay visible
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
 	var centre: CenterContainer = CenterContainer.new()
+	centre.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	centre.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	box.add_child(centre)
+	scroll.add_child(centre)
 	_grid = GridContainer.new()
 	_grid.columns = 3
 	_grid.add_theme_constant_override("h_separation", 24)
