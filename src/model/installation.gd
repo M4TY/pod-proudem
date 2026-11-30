@@ -266,6 +266,19 @@ func remove_wago(device_id: String, wago_id: String) -> bool:
 	return false
 
 
+## Puts WAGO `wago_id` of `device_id` at `pos` (fraction of the box drawing, 0..1). False when not found.
+func move_wago(device_id: String, wago_id: String, pos: Vector2) -> bool:
+	var d: PlacedDevice = devices.get(device_id)
+	if d == null:
+		return false
+	for wg: Dictionary in d.wagos:
+		if wg["id"] == wago_id:
+			wg["pos"] = [clampf(pos.x, 0.0, 1.0), clampf(pos.y, 0.0, 1.0)]  # an array: survives JSON
+			_touch()
+			return true
+	return false
+
+
 func add_din(type_id: String) -> String:
 	var spec: Dictionary = Catalog.din(type_id)
 	if spec.is_empty():

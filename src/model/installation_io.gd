@@ -130,7 +130,11 @@ static func _parse(d: Dictionary) -> Variant:
 				return malformed
 			if Catalog.wago(wg["type"]).is_empty():
 				return _bad(TranslationServer.translate("neznámé WAGO „%s“") % wg["type"])
-			pd.wagos.append({"id": wg["id"], "type": wg["type"]})
+			var w: Dictionary = {"id": wg["id"], "type": wg["type"]}
+			var pos: Variant = wg.get("pos")  # missing in older saves and for WAGOs never moved
+			if pos is Array and (pos as Array).size() == 2 and (pos[0] is float or pos[0] is int) and (pos[1] is float or pos[1] is int):
+				w["pos"] = [float(pos[0]), float(pos[1])]
+			pd.wagos.append(w)
 		for dn: Variant in e["din"]:
 			if not (dn is Dictionary and dn.get("id") is String and dn.get("type") is String):
 				return malformed

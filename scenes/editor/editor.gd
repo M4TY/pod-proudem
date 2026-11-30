@@ -85,6 +85,11 @@ func _ready() -> void:
 			_build_demo()
 		elif shot_name == "detail_box":
 			_build_detail_box()
+		elif shot_name == "wago_moved":  # box detail with the WAGO 5 dragged to the lower left
+			_build_detail_box()
+			var jb: String = ctl.detail_device
+			detail.dc.move_wago(jb + "/" + str((ctl.inst.devices[jb] as PlacedDevice).wagos[1]["id"]), Vector2(0.2, 0.55))
+			detail.refresh()
 		elif shot_name == "detail_panel":
 			_build_detail_panel()
 		elif shot_name == "editor_acceptance":

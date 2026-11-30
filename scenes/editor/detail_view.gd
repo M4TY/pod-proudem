@@ -72,6 +72,8 @@ var _title: Label
 var _drag_din: String = ""  # DIN device held by the mouse (wiring mode), "" = none
 var _drag_start: Vector2 = Vector2.ZERO
 var _drag_moved: bool = false  # past DRAG_THRESHOLD: a real drag, not a click
+var _drag_wago: String = ""  # WAGO point held by the mouse (wiring mode), "" = none
+var _drag_grab: Vector2 = Vector2.ZERO  # WAGO centre minus the press position
 var _meter_impulses: int = -1  # impulse count seen last frame; growth flashes the LED
 var _meter_flash_ms: int = -100000  # Time.get_ticks_msec() of the last impulse
 var _hint: Label
@@ -454,7 +456,7 @@ func _build_menu(d: PlacedDevice) -> void:
 		_menu_label(tr("Přidat svorku:"))
 		_menu_button(tr("Přidat WAGO 3"), func() -> void: dc.add_wago("wago_3"))
 		_menu_button(tr("Přidat WAGO 5"), func() -> void: dc.add_wago("wago_5"))
-		_menu_help(tr("Najeď myší na WAGO a klikni na × = odebrat ho."))
+		_menu_help(tr("Táhni WAGO myší = přesunout ho. Najeď na něj a klikni na × = odebrat ho."))
 	_menu_help(tr("Pravé tlačítko = zrušit výběr konce."))
 
 
@@ -653,8 +655,9 @@ func _build_geometry() -> void:
 			rect = _centered(c, Vector2(maxf(POINT_MIN_W, _text_w(font, p["label"], LABEL_SIZE) + 24.0), POINT_H - 8.0))
 			edge = "right"
 		elif _is_panel() and kind == "wago":
-			c = Vector2(area.x * 0.94 - 120.0 * floorf(float(wago_i) / wago_rows), area.y * 0.08 + WAGO_STEP * (wago_i % wago_rows))
-			wago_i += 1
+			if not bool(p.get("moved", false)):  # never dragged: stacked in columns at the right
+				c = Vector2(area.x * 0.94 - 120.0 * floorf(float(wago_i) / wago_rows), area.y * 0.08 + WAGO_STEP * (wago_i % wago_rows))
+				wago_i += 1
 			rect = _centered(c, Vector2(104.0, TERM_H - 4.0))
 			edge = "left"
 		elif _is_panel() and id.split("/").size() == 3:
@@ -809,7 +812,7 @@ func _on_canvas_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		_mouse = (event as InputEventMouseMotion).position
-		if not _drag_din.is_empty() and _mouse.distance_to(_drag_start) > DRAG_THRESHOLD:
+		if not (_drag_din.is_empty() and _drag_wago.is_empty()) and _mouse.distance_to(_drag_start) > DRAG_THRESHOLD:
 			_drag_moved = true
 		var over_module: bool = str(_hit(_mouse).get("kind", "")) == "module"
 		_canvas.mouse_default_cursor_shape = Control.CURSOR_MOVE if over_module or _drag_moved \
@@ -827,6 +830,17 @@ func _on_canvas_input(event: InputEvent) -> void:
 		_canvas.accept_event()
 		_canvas.queue_redraw()
 		return
+	if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and not _drag_wago.is_empty():
+		var id: String = _drag_wago
+		_drag_wago = ""
+		if _drag_moved:
+			dc.move_wago(id, (mb.position + _drag_grab) / _plan_area())
+		else:
+			_click(_drag_start)  # a press without a drag is an ordinary click on the WAGO
+		_drag_moved = false
+		_canvas.accept_event()
+		_canvas.queue_redraw()
+		return
 	if not mb.pressed:
 		return
 	if mb.button_index == MOUSE_BUTTON_LEFT and dc.mode == DetailController.DetailMode.WIRE:
@@ -837,8 +851,16 @@ func _on_canvas_input(event: InputEvent) -> void:
 			_drag_moved = false
 			_canvas.accept_event()
 			return
+		if str(hit.get("kind", "")) == "point" and not _covered() and _points[hit["id"]]["p"]["kind"] == "wago":
+			_drag_wago = hit["id"]  # click or drag: decided on release
+			_drag_start = mb.position
+			_drag_grab = (_points[hit["id"]]["rect"] as Rect2).get_center() - mb.position
+			_drag_moved = false
+			_canvas.accept_event()
+			return
 	if mb.button_index == MOUSE_BUTTON_RIGHT:
 		_drag_din = ""  # right click also cancels a drag
+		_drag_wago = ""
 		_drag_moved = false
 		dc.selected_end = ""
 		dc.clear_probes()
@@ -964,6 +986,16 @@ func _drag_index(x: float) -> int:
 	return n
 
 
+## While dragging a WAGO: a blue outline where it will land.
+func _draw_wago_drag() -> void:
+	if _drag_wago.is_empty() or not _drag_moved or not _points.has(_drag_wago):
+		return
+	var r: Rect2 = _points[_drag_wago]["rect"]
+	var ghost: Rect2 = Rect2(_mouse + _drag_grab - r.size / 2.0, r.size)
+	var st: StyleBoxFlat = _box_style(Color(0.13, 0.42, 0.85, 0.25), Color(0.3, 0.6, 1.0), 3, 6)
+	_canvas.draw_style_box(st, ghost)
+
+
 ## While dragging: a blue ghost of the module under the mouse and a bar where it will land.
 func _draw_drag() -> void:
 	if _drag_din.is_empty() or not _drag_moved or not _modules.has(_drag_din):
@@ -1010,6 +1042,7 @@ func _draw_canvas() -> void:
 		_draw_modules(hov)
 		_draw_drag()
 	_draw_points(hov)
+	_draw_wago_drag()
 	if _covered():
 		_draw_cover(hov)
 	_draw_ends(hov)
@@ -1376,6 +1409,8 @@ func _draw_tooltip(hov: Dictionary) -> void:
 		"point":
 			var p: Dictionary = _points[hov["id"]]["p"]
 			text = _full_label(p)
+			if p["kind"] == "wago" and dc.mode == DetailController.DetailMode.WIRE:
+				text = "%s  ·  %s" % [text, tr("táhni = přesunout")]
 			if dc.mode == DetailController.DetailMode.TESTER:
 				text = "%s  ·  %s" % [text, _earth_text(hov["id"])]
 		"end":
@@ -1396,7 +1431,7 @@ func _draw_tooltip(hov: Dictionary) -> void:
 			text = tr("Testovací tlačítko T")
 		"label":
 			text = tr("Klik = napsat štítek")
-	if not _drag_din.is_empty():
+	if not _drag_din.is_empty() or (not _drag_wago.is_empty() and _drag_moved):
 		text = ""
 	if text.is_empty():
 		return

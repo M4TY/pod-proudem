@@ -83,8 +83,21 @@ func _device_point(id: String, pos: Vector2) -> Dictionary:
 	var rest: String = id.trim_prefix(device_id + "/")
 	var wago: String = _wago_type(rest)
 	if wago != "":
-		return _point(id, "WAGO %d" % int(Catalog.wago(wago)["slots"]), pos, "wago", int(Catalog.wago(wago)["slots"]))
+		return _wago_point(id, rest, pos)
 	return _point(id, rest, pos, "terminal", Catalog.TERMINAL_CAPACITY)
+
+
+## WAGO point at its own moved position when it has one, else at `pos`.
+func _wago_point(id: String, wago_id: String, pos: Vector2) -> Dictionary:
+	var wg: Dictionary = {}
+	for w: Dictionary in (ctl.inst.devices[device_id] as PlacedDevice).wagos:
+		if w["id"] == wago_id:
+			wg = w
+	var slots: int = int(Catalog.wago(wg["type"])["slots"])
+	var moved: bool = wg.has("pos")
+	var p: Dictionary = _point(id, "WAGO %d" % slots, Vector2(wg["pos"][0], wg["pos"][1]) if moved else pos, "wago", slots)
+	p["moved"] = moved
+	return p
 
 
 func _wago_type(wago_id: String) -> String:
@@ -103,9 +116,8 @@ func _layout_panel(points: Array[Dictionary], din: Array[Dictionary]) -> void:
 	points.append(_point(p + "bar.PE", tr("Lišta PE"), Vector2(0.7, 0.78), "bar", -1))
 	for i: int in panel.wagos.size():
 		var wg: Dictionary = panel.wagos[i]
-		var slots: int = int(Catalog.wago(wg["type"])["slots"])
 		var pos: Vector2 = Vector2(0.94 - 0.04 * (i / 8), 0.08 + 0.07 * (i % 8))
-		points.append(_point(p + str(wg["id"]), "WAGO %d" % slots, pos, "wago", slots))
+		points.append(_wago_point(p + str(wg["id"]), str(wg["id"]), pos))
 	# devices sit side by side on the rail like real ones: a breaker is one module wide,
 	# main switch / RCD / RCBO two; the module width shrinks only when the rail fills up
 	var total: int = 0
@@ -367,13 +379,18 @@ func add_wago(type: String) -> void:
 	_report(ctl.inst.add_wago(device_id, type) != "", tr("Sem WAGO přidat nejde."))
 
 
-## The × on a WAGO: removes it; the wires that were in it come loose.
+## Drag of a WAGO: puts it at `pos` (fraction of the box drawing), kept inside the box.
+func move_wago(point_id: String, pos: Vector2) -> void:
+	if ctl.inst.move_wago(device_id, point_id.trim_prefix(device_id + "/"), _clamp(pos)):
+		ctl.message = ""
+
+
+## The × on a WAGO: removes it; the wires that were in it come loose. Silent on purpose.
 func remove_wago(point_id: String) -> void:
 	var loose: int = _used(point_id)
 	if ctl.inst.remove_wago(device_id, point_id.trim_prefix(device_id + "/")):
 		selected_end = ""
 		ctl.message = tr("WAGO odebráno.") if loose == 0 else tr("WAGO odebráno, uvolněné vodiče: %d.") % loose
-		ctl.sound("remove")
 
 
 func add_din(type: String) -> void:
