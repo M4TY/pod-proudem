@@ -6,6 +6,7 @@ signal open_requested
 signal save_requested
 signal menu_requested
 signal mute_requested
+signal view3d_requested
 
 const BUTTON_HEIGHT: int = 48
 const ICON_SIZE: int = 22
@@ -15,6 +16,8 @@ var _undo_button: Button
 var _redo_button: Button
 var _plan_button: Button
 var _mute_button: Button
+var _view3d_button: Button
+var view_3d: bool = false  # set by the editor; the 3D button looks pressed while the 3D view is shown
 
 
 func setup(ctl_: EditorController) -> void:
@@ -42,6 +45,11 @@ func setup(ctl_: EditorController) -> void:
 	on_style.set_corner_radius_all(4)
 	for st: String in ["pressed", "hover_pressed"]:
 		_plan_button.add_theme_stylebox_override(st, on_style)
+	_view3d_button = _action(tr("3D"), func() -> void: view3d_requested.emit(), "cube")
+	_view3d_button.toggle_mode = true
+	_view3d_button.tooltip_text = tr("Pohled na dům ve 3D (Tab)")
+	for st: String in ["pressed", "hover_pressed"]:
+		_view3d_button.add_theme_stylebox_override(st, on_style)
 	var gap3: Control = Control.new()
 	gap3.custom_minimum_size = Vector2(16, 0)
 	add_child(gap3)
@@ -69,5 +77,6 @@ func refresh(muted: bool = false) -> void:
 	_undo_button.disabled = not ctl.can_undo()
 	_redo_button.disabled = not ctl.can_redo()
 	_plan_button.set_pressed_no_signal(ctl.plan_mode)
+	_view3d_button.set_pressed_no_signal(view_3d)
 	_plan_button.disabled = not ctl.job_id.is_empty()
 	_plan_button.tooltip_text = tr("V zakázce se půdorys nemění.") if _plan_button.disabled else ""

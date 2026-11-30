@@ -5,12 +5,12 @@ extends SubViewportContainer
 
 const PlanViewScript := preload("res://scenes/editor/plan_view.gd")
 const FRONT_WALL_ALPHA: float = 0.15
-const COL_WALL := Color(0.93, 0.92, 0.89)
+const COL_WALL := Color(0.8, 0.78, 0.73)
 const COL_FLOOR := Color(0.78, 0.72, 0.62)
 const COL_GROUND := Color(0.3, 0.33, 0.3)
 const COL_SKY := Color(0.12, 0.13, 0.15)
 const COL_LAMP := Color(1.0, 0.86, 0.66)
-const CABLE_T: float = 0.03  # m, cable trace height / width off the wall
+const CABLE_T: float = 0.025  # m, cable trace thickness
 const LIGHT_Y: float = 2.5
 const LIGHT_RANGE: float = 4.5
 const LIGHT_ENERGY: float = 2.0
@@ -134,7 +134,7 @@ func fit() -> void:
 		first = false
 	_target = Vector3(r.get_center().x, 1.0, r.get_center().y)
 	var aspect: float = size.x / size.y if size.y > 0.0 else 1.6
-	camera.size = clampf(maxf(r.size.length() * 0.75, r.size.length() / aspect) + 2.0, ZOOM_MIN, ZOOM_MAX)
+	camera.size = clampf(maxf(r.size.length() * 0.68, r.size.length() / aspect) + 1.5, ZOOM_MIN, ZOOM_MAX)
 	_place_camera()
 
 
@@ -269,6 +269,11 @@ func rebuild() -> void:
 		_add_box(_house, Vector3(c.x, -0.005, c.y), Vector3(rc.size.x, 0.01, rc.size.y), COL_FLOOR)
 	for w: Dictionary in HouseGeometry.wall_boxes(plan):
 		var mi: MeshInstance3D = _add_box(_house, w["center"], w["size"], COL_WALL)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# the shadow comes from an invisible twin, so a see-through front wall still keeps a lamp's
+		# light inside its own room
+		var shadow: MeshInstance3D = _add_box(_house, w["center"], w["size"], COL_WALL)
+		shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		_walls.append({"node": mi, "mat": mi.material_override, "a": w["a"], "b": w["b"]})
 	for id: String in ctl.inst.devices:
 		var d: PlacedDevice = ctl.inst.devices[id]
@@ -295,35 +300,41 @@ func rebuild() -> void:
 		_cables[cid] = mat
 		var pts: PackedVector3Array = HouseGeometry.cable_polyline(ctl.inst, cid)
 		for i: int in range(1, pts.size()):
-			var seg: MeshInstance3D = MeshInstance3D.new()
-			var bm: BoxMesh = BoxMesh.new()
-			bm.size = _segment_size(pts[i - 1], pts[i])
-			seg.mesh = bm
-			seg.material_override = mat
-			seg.position = (pts[i - 1] + pts[i]) / 2.0
-			_house.add_child(seg)
+			_add_cable_segment(pts[i - 1], pts[i], mat)
 	set_front_walls(view_dir())
 
 
-## Size of the box drawing one cable segment: thin, but through the wall when it runs on one.
-func _segment_size(p: Vector3, q: Vector3) -> Vector3:
+## One cable segment as a thin bar. On a wall it is drawn twice, once on each wall face, so it
+## shows from both rooms and through a see-through front wall without looking like a beam.
+func _add_cable_segment(p: Vector3, q: Vector3, mat: StandardMaterial3D) -> void:
 	var d: Vector3 = q - p
-	var len: float = d.length() + CABLE_T
-	var through: float = FloorPlan.WALL_THICKNESS + 0.02
-	var mid: Vector2 = Vector2((p.x + q.x) / 2.0, (p.z + q.z) / 2.0)
-	var axis: Vector2 = ctl.inst.plan.wall_axis_at(mid)
-	if absf(d.y) > 1e-4:  # vertical drop
-		if axis == Vector2.RIGHT:
-			return Vector3(CABLE_T, len, through)
-		if axis == Vector2.DOWN:
-			return Vector3(through, len, CABLE_T)
-		return Vector3(CABLE_T, len, CABLE_T)
-	if absf(d.x) >= absf(d.z):
-		return Vector3(len, CABLE_T, through if axis == Vector2.RIGHT else CABLE_T)
-	return Vector3(through if axis == Vector2.DOWN else CABLE_T, CABLE_T, len)
+	var size: Vector3 = Vector3(CABLE_T, CABLE_T, CABLE_T)
+	if absf(d.y) > 1e-4:
+		size.y = absf(d.y) + CABLE_T
+	elif absf(d.x) >= absf(d.z):
+		size.x = absf(d.x) + CABLE_T
+	else:
+		size.z = absf(d.z) + CABLE_T
+	var mid: Vector3 = (p + q) / 2.0
+	var axis: Vector2 = ctl.inst.plan.wall_axis_at(Vector2(mid.x, mid.z))
+	var off: float = FloorPlan.WALL_THICKNESS / 2.0 + CABLE_T / 2.0
+	var offsets: Array[Vector3] = [Vector3.ZERO]
+	if axis == Vector2.RIGHT:
+		offsets = [Vector3(0, 0, off), Vector3(0, 0, -off)]
+	elif axis == Vector2.DOWN:
+		offsets = [Vector3(off, 0, 0), Vector3(-off, 0, 0)]
+	for o: Vector3 in offsets:
+		var seg: MeshInstance3D = MeshInstance3D.new()
+		var bm: BoxMesh = BoxMesh.new()
+		bm.size = size
+		seg.mesh = bm
+		seg.material_override = mat
+		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		seg.position = mid + o
+		_house.add_child(seg)
 
 
-## Walls facing the camera become see-through (and cast no shadow); the others are solid.
+## Walls facing the camera become see-through; the others are solid. Shadows never change.
 func set_front_walls(dir: Vector2) -> void:
 	_view_dir = dir
 	for w: Dictionary in _walls:
@@ -331,8 +342,6 @@ func set_front_walls(dir: Vector2) -> void:
 		var mat: StandardMaterial3D = w["mat"]
 		mat.albedo_color.a = FRONT_WALL_ALPHA if front else 1.0
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if front else BaseMaterial3D.TRANSPARENCY_DISABLED
-		(w["node"] as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if front \
-			else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
 func _add_box(parent: Node3D, center: Vector3, size: Vector3, col: Color) -> MeshInstance3D:

@@ -67,12 +67,12 @@ static func device_size(type_id: String) -> Vector3:
 	var through: float = FloorPlan.WALL_THICKNESS + 0.04
 	match type_id:
 		"junction_box":
-			return Vector3(0.1, 0.1, through)
+			return Vector3(0.12, 0.12, through)
 		"panel":
 			return Vector3(0.4, 0.5, FloorPlan.WALL_THICKNESS + 0.1)
 		"light":
 			return Vector3(0.3, 0.06, 0.3)
-	return Vector3(0.09, 0.09, through)  # switches and sockets
+	return Vector3(0.12, 0.12, through)  # switches and sockets (a bit oversized, to read well)
 
 
 ## Device size in world axes: along the wall becomes x for a horizontal wall, z for a vertical one.

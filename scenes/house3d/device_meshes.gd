@@ -4,7 +4,7 @@ extends RefCounted
 ## local axes: x along the wall, y up, z across the wall (it pokes out of both wall faces).
 ## HouseView rotates the node onto its wall and animates the parts named here.
 
-const COL_PLATE := Color(0.97, 0.97, 0.95)
+const COL_PLATE := Color(1.0, 1.0, 1.0)
 const COL_ROCKER := Color(0.88, 0.88, 0.86)
 const COL_HOLE := Color(0.18, 0.18, 0.2)
 const COL_BOX := Color(0.55, 0.57, 0.6)
