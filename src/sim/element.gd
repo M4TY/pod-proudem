@@ -21,3 +21,8 @@ func sources() -> Array[VoltageSource]:
 
 func on_solved(_sol: Solution) -> void:
 	pass
+
+
+## Time passes (timers). An element that changes state here bumps `version`.
+func advance(_dt: float) -> void:
+	pass

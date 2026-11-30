@@ -75,7 +75,7 @@ func insert_typical_panel() -> void:
 
 ## Switches the panel main switch on or off the way an electrician would: off before wiring.
 func main_switch(on: bool) -> void:
-	for dn: Dictionary in (ctl.inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+	for dn: Dictionary in ctl.inst.din_list():
 		if dn["type"] == "main_switch":
 			var sw: SwitchElement = _main_pole(dn["id"])
 			if sw != null and sw.state[0] != on:

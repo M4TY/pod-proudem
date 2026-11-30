@@ -4,7 +4,7 @@ extends Control
 
 const MeterDisplay := preload("res://scenes/editor/meter_display.gd")
 const PX_PER_M: float = 120.0
-const ZOOM_MIN: float = 0.5
+const ZOOM_MIN: float = 0.25  # the garage and cabin maps (26–33 m) must fit a 1600 px window
 const ZOOM_MAX: float = 4.0
 const ZOOM_STEP: float = 1.15
 const PAN_GESTURE_SPEED: float = 20.0  # px per trackpad pan-gesture unit
@@ -242,7 +242,8 @@ func _toggles_on_click(w: Vector2) -> bool:
 	if dev == "":
 		return false
 	var d: PlacedDevice = ctl.inst.devices[dev]
-	return d.type_id.begins_with("switch") or (d.type_id == "socket" and not d.appliance.is_empty())
+	return d.type_id.begins_with("switch") or d.type_id == "button" \
+			or (Catalog.is_socket(d.type_id) and not d.appliance.is_empty())
 
 
 func _process(delta: float) -> void:
@@ -697,7 +698,7 @@ func _draw_devices(hov: Dictionary) -> void:
 		elif id == hovered or id == ctl.cable_from:
 			draw_arc(c, ring_r, 0.0, TAU, 40, COL_DELETE if ctl.tool == EditorTool.Tool.DELETE else COL_HOVER, 4.0, true)
 		draw_marker(self, d.type_id, c, r, lit, a, _device_info(d)["wall_dir"])
-		if d.type_id == "socket" and not d.appliance.is_empty():
+		if Catalog.is_socket(d.type_id) and not d.appliance.is_empty():
 			var on: bool = bool(st.get("appliance_on", false)) and float(st.get("current", 0.0)) > SimConstants.LIGHT_LIT_CURRENT
 			var badge: Vector2 = c + Vector2(r * 0.75, -r * 0.75)
 			draw_circle(badge, r * 0.38, Color(COL_RUNNING if on else COL_IDLE, a))
@@ -718,6 +719,30 @@ static func draw_marker(ci: CanvasItem, type_id: String, c: Vector2, r: float, l
 			var off: Vector2 = wall_dir.normalized() * r * 0.42
 			ci.draw_circle(c - off, r * 0.17, ink)
 			ci.draw_circle(c + off, r * 0.17, ink)
+		"socket_outdoor":  # socket with a hinged lid (IP44): a bar over the socket face
+			ci.draw_circle(c, r, Color(0.78, 0.86, 0.95, alpha))
+			ci.draw_arc(c, r, 0.0, TAU, 32, ink, lw, true)
+			var off2: Vector2 = wall_dir.normalized() * r * 0.42
+			ci.draw_circle(c - off2, r * 0.17, ink)
+			ci.draw_circle(c + off2, r * 0.17, ink)
+			var lid: Vector2 = wall_dir.normalized() * r * 1.1
+			var up: Vector2 = Vector2(-wall_dir.y, wall_dir.x).normalized() * r * 0.75
+			ci.draw_line(c - lid - up, c + lid - up, ink, lw * 1.4, true)
+		"button":  # square plate with a round push-button
+			var bh: float = r * 0.9
+			ci.draw_rect(Rect2(c - Vector2(bh, bh), Vector2(bh, bh) * 2.0), fill)
+			ci.draw_rect(Rect2(c - Vector2(bh, bh), Vector2(bh, bh) * 2.0), ink, false, lw)
+			ci.draw_circle(c, r * 0.45, ink)
+		"boiler":  # tall tank with a heating coil
+			var bw: float = r * 0.8
+			var bh: float = r * 1.25
+			var brect: Rect2 = Rect2(c - Vector2(bw, bh), Vector2(bw, bh) * 2.0)
+			ci.draw_rect(brect, fill)
+			ci.draw_rect(brect, ink, false, lw)
+			var pts: PackedVector2Array = PackedVector2Array()
+			for i: int in 7:
+				pts.append(c + Vector2((-1.0 if i % 2 == 0 else 1.0) * bw * 0.5, -bh * 0.6 + i * bh * 0.2))
+			ci.draw_polyline(pts, ink, lw, true)
 		"light":
 			if lit:
 				ci.draw_circle(c, r * 2.2, Color(COL_GLOW, COL_GLOW.a * alpha))
@@ -733,9 +758,10 @@ static func draw_marker(ci: CanvasItem, type_id: String, c: Vector2, r: float, l
 			ci.draw_rect(Rect2(c - Vector2(h, h), Vector2(h, h) * 2.0), fill)
 			ci.draw_rect(Rect2(c - Vector2(h, h), Vector2(h, h) * 2.0), ink, false, lw)
 			ci.draw_circle(c, r * 0.18, ink)
-		"panel":
+		"panel", "subpanel":
 			var along: Vector2 = wall_dir.normalized()
-			var size_v: Vector2 = Vector2(absf(along.x), absf(along.y)) * r * 2.6 + Vector2(absf(along.y), absf(along.x)) * r * 1.3
+			var k_sz: float = 1.0 if type_id == "panel" else 0.75  # a sub-panel is a smaller box
+			var size_v: Vector2 = (Vector2(absf(along.x), absf(along.y)) * r * 2.6 + Vector2(absf(along.y), absf(along.x)) * r * 1.3) * k_sz
 			var rect: Rect2 = Rect2(c - size_v / 2.0, size_v)
 			ci.draw_rect(rect, Color(0.32, 0.35, 0.4, alpha))
 			ci.draw_rect(rect, ink, false, lw)
@@ -765,7 +791,7 @@ func _device_info(d: PlacedDevice) -> Dictionary:
 	if not _info.has(d.id):
 		var n: Vector2 = _inward(d)
 		var sub: String = ""
-		if d.type_id == "socket" and not d.appliance.is_empty():
+		if Catalog.is_socket(d.type_id) and not d.appliance.is_empty():
 			sub = str(Catalog.appliance(d.appliance)["name"])
 		_info[d.id] = {
 			"inward": n,
@@ -794,18 +820,34 @@ func _inward(d: PlacedDevice) -> Vector2:
 
 
 func short_label(d: PlacedDevice) -> String:
+	return label_for(ctl.inst, d)
+
+
+## Short plan label of a device: letter + ordinal ("Z1", "VZ1", "B1", ...).
+static func label_for(inst: Installation, d: PlacedDevice) -> String:
+	var letter: String = ""
 	match d.type_id:
 		"panel":
-			return tr("R")
+			return TranslationServer.translate("R")
 		"socket":
-			return tr("Z") + CircuitBuilder.ordinal(ctl.inst, d)
+			letter = "Z"
+		"socket_outdoor":
+			letter = "VZ"
+		"boiler":
+			letter = "B"
+		"button":
+			letter = "T"
+		"subpanel":
+			letter = "RP"
 		"light":
-			return tr("S") + CircuitBuilder.ordinal(ctl.inst, d)
+			letter = "S"
 		"junction_box":
-			return tr("K") + CircuitBuilder.ordinal(ctl.inst, d)
+			letter = "K"
 	if d.type_id.begins_with("switch"):
-		return tr("V") + CircuitBuilder.ordinal(ctl.inst, d)
-	return d.id
+		letter = "V"
+	if letter.is_empty():
+		return d.id
+	return TranslationServer.translate(letter) + CircuitBuilder.ordinal(inst, d)
 
 
 ## Label beside the marker, on the room side, so cables entering the device do not cover it.

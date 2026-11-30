@@ -16,15 +16,22 @@ const JUMPER_SECTION: float = 6.0  # mm^2
 const JUMPER_LENGTH: float = 0.2  # m
 const JUMPER_PRICE: float = 5.0  # Kc
 
+const BOILER_POWER: float = 2000.0  # W, fixed load of the boiler (always heating in stage 1)
+
 const _DEVICES: Dictionary = {
 	"socket": {"name": "Zásuvka 230 V", "terminals": ["L", "N", "PE"], "height": 0.3, "price": 120.0, "wall": true},
 	"switch_1": {"name": "Vypínač řaz. 1", "terminals": ["L", "1"], "height": 1.2, "price": 120.0, "wall": true},
 	"switch_5": {"name": "Vypínač řaz. 5", "terminals": ["L", "1", "2"], "height": 1.2, "price": 150.0, "wall": true},
 	"switch_6": {"name": "Vypínač řaz. 6", "terminals": ["C", "1", "2"], "height": 1.2, "price": 130.0, "wall": true},
 	"switch_7": {"name": "Vypínač řaz. 7", "terminals": ["A1", "A2", "B1", "B2"], "height": 1.2, "price": 200.0, "wall": true},
+	"button": {"name": "Tlačítko (zapíná jen při stisku)", "terminals": ["L", "1"], "height": 1.2, "price": 110.0, "wall": true},
+	"socket_outdoor": {"name": "Venkovní zásuvka IP44", "terminals": ["L", "N", "PE"], "height": 0.4, "price": 160.0, "wall": true},
+	"boiler": {"name": "Bojler 80 l (2 kW)", "terminals": ["L", "N", "PE"], "height": 1.6, "price": 4500.0, "wall": true},
 	"light": {"name": "Stropní světlo 60 W", "terminals": ["L", "N", "PE"], "height": 2.6, "price": 400.0, "wall": false},
 	"junction_box": {"name": "Odbočná krabice", "terminals": [], "height": 2.3, "price": 25.0, "wall": true},
-	"panel": {"name": "Rozvodnice", "terminals": ["supply.L", "supply.PEN", "bar.N", "bar.PE"], "height": 1.5, "price": 600.0, "wall": true},
+	"panel": {"name": "Rozvodnice", "terminals": ["supply.L", "supply.PEN", "bar.N", "bar.PE"], "height": 1.5, "price": 600.0, "wall": true, "din_rail": true},
+	# fed by a cable from the main panel: L onto a DIN input, N and PE onto its own bars
+	"subpanel": {"name": "Podružná rozvodnice", "terminals": ["bar.N", "bar.PE"], "height": 1.5, "price": 900.0, "wall": true, "din_rail": true},
 }
 
 const _DIN: Dictionary = {
@@ -33,6 +40,13 @@ const _DIN: Dictionary = {
 	"rcbo_b10": {"name": "Chráničojistič B10/30 mA", "terminals": ["L_in", "L_out", "N_in", "N_out"], "price": 1100.0, "prefix": "rb10_", "rating": 10.0, "kind": "rcbo", "modules": 2, "curve": "B", "residual": 0.03},
 	"rcbo_b16": {"name": "Chráničojistič B16/30 mA", "terminals": ["L_in", "L_out", "N_in", "N_out"], "price": 1100.0, "prefix": "rb16_", "rating": 16.0, "kind": "rcbo", "modules": 2, "curve": "B", "residual": 0.03},
 	"rcbo_b20": {"name": "Chráničojistič B20/30 mA", "terminals": ["L_in", "L_out", "N_in", "N_out"], "price": 1100.0, "prefix": "rb20_", "rating": 20.0, "kind": "rcbo", "modules": 2, "curve": "B", "residual": 0.03},
+	# surge protection T1+T2 (L-N and N-PE): L and N on top, PE below; passes no current
+	"spd": {"name": "Svodič přepětí T1+T2", "terminals": ["L_in", "N_in", "PE"], "price": 1900.0, "prefix": "spd", "kind": "spd", "modules": 2},
+	# relays driven by push-buttons; the lever switches the contact by hand
+	"stair_timer": {"name": "Schodišťový automat", "terminals": ["L_in", "N_in", "3", "out"], "price": 650.0, "prefix": "aut", "kind": "relay", "relay": "timer", "modules": 2},
+	"impulse_relay": {"name": "Impulzní relé", "terminals": ["A1_in", "L_in", "A2", "out"], "price": 550.0, "prefix": "ir", "kind": "relay", "relay": "impulse", "modules": 2},
+	"contactor": {"name": "Stykač 25 A", "terminals": ["A1_in", "L_in", "A2", "out"], "price": 900.0, "prefix": "km", "kind": "relay", "relay": "contactor", "modules": 2},
+	"hdo": {"name": "Přijímač HDO", "terminals": ["L_in", "N_in", "out"], "price": 1500.0, "prefix": "hdo", "kind": "relay", "relay": "hdo", "modules": 2},
 	"breaker_b6": {"name": "Jistič B6", "terminals": ["in", "out"], "price": 120.0, "prefix": "b6_", "rating": 6.0, "kind": "breaker", "modules": 1, "curve": "B"},
 	"breaker_b10": {"name": "Jistič B10", "terminals": ["in", "out"], "price": 120.0, "prefix": "b10_", "rating": 10.0, "kind": "breaker", "modules": 1, "curve": "B"},
 	"breaker_b13": {"name": "Jistič B13", "terminals": ["in", "out"], "price": 120.0, "prefix": "b13_", "rating": 13.0, "kind": "breaker", "modules": 1, "curve": "B"},
@@ -50,6 +64,7 @@ const _CABLES: Dictionary = {
 	"cyky_3x2_5": {"name": "CYKY-J 3x2,5", "section": 2.5, "colors": [0, 1, 2], "price_per_m": 40.0},
 	"cyky_3x4": {"name": "CYKY-J 3x4", "section": 4.0, "colors": [0, 1, 2], "price_per_m": 65.0},
 	"cyky_3x6": {"name": "CYKY-J 3x6", "section": 6.0, "colors": [0, 1, 2], "price_per_m": 95.0},
+	"cyky_3x10": {"name": "CYKY-J 3x10", "section": 10.0, "colors": [0, 1, 2], "price_per_m": 160.0},
 	"cyky_4x1_5": {"name": "CYKY-J 4x1,5", "section": 1.5, "colors": [0, 1, 3, 4], "price_per_m": 35.0},
 	# no green-yellow core: the usual cable from a box to a switch (the switch needs no PE)
 	"cyky_o_3x1_5": {"name": "CYKY-O 3x1,5", "section": 1.5, "colors": [1, 3, 4], "names": ["L1", "L2", "L3"], "price_per_m": 30.0},
@@ -65,6 +80,7 @@ const _APPLIANCES: Dictionary = {
 	"kettle": {"name": "Rychlovarná konvice", "power": 2200.0, "fault_r": 0.0},
 	"heater": {"name": "Přímotop", "power": 2000.0, "fault_r": 0.0},
 	"washer": {"name": "Pračka", "power": 2200.0, "fault_r": 0.0},
+	"welder": {"name": "Svářečka", "power": 3500.0, "fault_r": 0.0},
 	"lamp": {"name": "Lampička", "power": 40.0, "fault_r": 0.0},
 	"washer_faulty": {"name": "Vadná pračka", "power": 2200.0, "fault_r": 2000.0},
 }
@@ -86,6 +102,16 @@ static func _translated(d: Dictionary) -> Dictionary:
 	var out: Dictionary = d.duplicate(true)
 	out["name"] = TranslationServer.translate(str(d["name"]))
 	return out
+
+
+## Devices with a DIN rail, N and PE bars and jumpers: the main panel and sub-panels.
+static func has_din_rail(type_id: String) -> bool:
+	return bool(_DEVICES.get(type_id, {}).get("din_rail", false))
+
+
+## Sockets of every kind (indoor and outdoor): they take appliances and count as sockets in jobs.
+static func is_socket(type_id: String) -> bool:
+	return type_id == "socket" or type_id == "socket_outdoor"
 
 
 static func device(type_id: String) -> Dictionary:
@@ -127,6 +153,17 @@ static func din_short(type_id: String) -> String:
 			return "%s%d" % [d["curve"], int(d["rating"])]
 		"rcbo":
 			return "%s/%s%d" % [TranslationServer.translate("FI"), d["curve"], int(d["rating"])]
+		"spd":
+			return "SPD"
+		"relay":
+			match str(d["relay"]):
+				"timer":
+					return TranslationServer.translate("AUT")
+				"contactor":
+					return TranslationServer.translate("KM")
+				"hdo":
+					return "HDO"
+			return TranslationServer.translate("IR")
 	return type_id
 
 

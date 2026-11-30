@@ -2,7 +2,7 @@ extends PanelContainer
 ## Left tool palette. Each button shows the same symbol as the plan; the active tool is highlighted.
 
 const PlanView := preload("res://scenes/editor/plan_view.gd")
-const BUTTON_HEIGHT: int = 48
+const BUTTON_HEIGHT: int = 44  # 44, not 48: the whole palette fits 900 px without scrolling
 const ICON_W: float = 44.0
 const COL_ACTIVE := Color(0.13, 0.42, 0.85)
 const COL_KEY := Color(1, 1, 1, 0.45)
@@ -10,7 +10,8 @@ const COL_KEY := Color(1, 1, 1, 0.45)
 const CABLE_ROWS: Array = [
 	[["3×1,5", "cyky_3x1_5", "cable3"], ["3×2,5", "cyky_3x2_5", "cable3"]],
 	[["3×4", "cyky_3x4", "cable3"], ["3×6", "cyky_3x6", "cable3"]],
-	[["4×1,5", "cyky_4x1_5", "cable4"], ["3×1,5 O", "cyky_o_3x1_5", "cable3o"]],
+	[["3×10", "cyky_3x10", "cable3"], ["4×1,5", "cyky_4x1_5", "cable4"]],
+	[["3×1,5 O", "cyky_o_3x1_5", "cable3o"]],
 ]
 # single CY 1,5 conductors: one small colour swatch each, all in one row
 const WIRE_SWATCHES: Array = [
@@ -55,8 +56,26 @@ func setup(ctl_: EditorController) -> void:
 		for sw: Array in pair:
 			_add(srow, tr(sw[0]), EditorTool.Tool.PLACE, sw[1], sw[1], true)
 			(_entries[-1]["button"] as Button).tooltip_text = tr("Vypínač %s") % tr(sw[0])
-	_add(box, tr("Světlo"), EditorTool.Tool.PLACE, "light", "light")
-	_add(box, tr("Krabice"), EditorTool.Tool.PLACE, "junction_box", "junction_box")
+	var lrow: HBoxContainer = HBoxContainer.new()
+	lrow.add_theme_constant_override("separation", 4)
+	box.add_child(lrow)
+	_add(lrow, tr("Světlo"), EditorTool.Tool.PLACE, "light", "light", true)
+	_add(lrow, tr("Krabice"), EditorTool.Tool.PLACE, "junction_box", "junction_box", true)
+	# after the first nine entries, so the 1–9 hotkeys of the older tools stay the same
+	var xrow: HBoxContainer = HBoxContainer.new()
+	xrow.add_theme_constant_override("separation", 4)
+	box.add_child(xrow)
+	_add(xrow, tr("Venkovní"), EditorTool.Tool.PLACE, "socket_outdoor", "socket_outdoor", true)
+	(_entries[-1]["button"] as Button).tooltip_text = tr("Venkovní zásuvka IP44")
+	_add(xrow, tr("Bojler"), EditorTool.Tool.PLACE, "boiler", "boiler", true)
+	(_entries[-1]["button"] as Button).tooltip_text = tr("Bojler 80 l, 2 kW, připojený napevno")
+	var trow: HBoxContainer = HBoxContainer.new()
+	trow.add_theme_constant_override("separation", 4)
+	box.add_child(trow)
+	_add(trow, tr("Tlačítko"), EditorTool.Tool.PLACE, "button", "button", true)
+	(_entries[-1]["button"] as Button).tooltip_text = tr("Tlačítko pro schodišťový automat nebo impulzní relé")
+	_add(trow, tr("Rozvaděč"), EditorTool.Tool.PLACE, "subpanel", "subpanel", true)
+	(_entries[-1]["button"] as Button).tooltip_text = tr("Podružná rozvodnice — napájí se kabelem z hlavní")
 	_section(box, tr("Kabely a vodiče"))
 	# cables share rows (two per row) so the whole palette fits without scrolling
 	for pair: Array in CABLE_ROWS:

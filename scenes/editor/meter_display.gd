@@ -7,6 +7,7 @@ const WIDTH: float = 340.0
 const PAD: float = 14.0
 const VALUE_SIZE: int = 42
 const VALUE_MIN_SIZE: int = 26
+const VALUE_WRAP_SIZE: int = 22  # a long hint in the value line wraps in this size
 const MODE_SIZE: int = 20
 const PROBE_SIZE: int = 17
 const LINE_SIZE: int = 20
@@ -107,6 +108,21 @@ func _value_size() -> int:
 	return fs
 
 
+## The value: one big line, or (a hint too long even at VALUE_MIN_SIZE) wrapped lines in a smaller
+## size. {"fs": int, "lines": PackedStringArray}
+func _value_layout() -> Dictionary:
+	var fs: int = _value_size()
+	var avail: float = _inner_w() - (44.0 if _neon != Neon.NONE else 0.0)
+	if _font().get_string_size(_shown_value(), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= avail:
+		return {"fs": fs, "lines": PackedStringArray([_shown_value()])}
+	return {"fs": VALUE_WRAP_SIZE, "lines": _wrap(_shown_value(), VALUE_WRAP_SIZE)}
+
+
+func _value_height() -> float:
+	var vl: Dictionary = _value_layout()
+	return (vl["lines"] as PackedStringArray).size() * (int(vl["fs"]) + 6.0) + 10.0
+
+
 func _shown_value() -> String:
 	return _value if not _value.is_empty() else "- - -"
 
@@ -118,7 +134,7 @@ func _relayout() -> void:
 		h += _wrap(str(p[1]), PROBE_SIZE).size() * (PROBE_SIZE + 4.0)
 	if not _caption.is_empty():
 		h += LINE_SIZE + 6.0
-	h += _value_size() + 16.0
+	h += _value_height()
 	h += _lines.size() * (LINE_SIZE + 6.0)
 	h += _verdict_height()
 	h += _led_height()
@@ -158,11 +174,14 @@ func _draw() -> void:
 	if not _caption.is_empty():
 		y += LINE_SIZE + 6.0
 		draw_string(font, Vector2(x, y), _caption, HORIZONTAL_ALIGNMENT_LEFT, -1, LINE_SIZE, COL_DIGITS)
-	var vfs: int = _value_size()
-	y += vfs + 8.0
+	var vl: Dictionary = _value_layout()
+	var vfs: int = vl["fs"]
 	var vcol: Color = COL_WARN if not _value_ok else (COL_DIGITS if not _value.is_empty() else COL_DIGITS_DIM)
-	var vw: float = font.get_string_size(_shown_value(), HORIZONTAL_ALIGNMENT_LEFT, -1, vfs).x
-	draw_string(font, Vector2(WIDTH - PAD - LCD_INSET - vw, y), _shown_value(), HORIZONTAL_ALIGNMENT_LEFT, -1, vfs, vcol)
+	for vline: String in vl["lines"]:  # right-aligned like digits on a real display
+		y += vfs + 6.0
+		var vw: float = font.get_string_size(vline, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs).x
+		draw_string(font, Vector2(WIDTH - PAD - LCD_INSET - vw, y), vline, HORIZONTAL_ALIGNMENT_LEFT, -1, vfs, vcol)
+	y += 2.0
 	if _neon != Neon.NONE:
 		_draw_neon(Vector2(x + 16.0, y - vfs * 0.35), _neon == Neon.ON)
 	y += 8.0
@@ -190,7 +209,7 @@ func _lcd_height() -> float:
 		h += _wrap(str(p[1]), PROBE_SIZE).size() * (PROBE_SIZE + 4.0)
 	if not _caption.is_empty():
 		h += LINE_SIZE + 6.0
-	h += _value_size() + 16.0
+	h += _value_height()
 	h += _lines.size() * (LINE_SIZE + 6.0)
 	h += _verdict_height()
 	h += _led_height()

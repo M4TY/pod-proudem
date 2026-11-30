@@ -13,9 +13,14 @@ const COL_DONE: Color = Color(0.45, 0.9, 0.5)
 const CARD_SIZE: Vector2 = Vector2(460, 290)  # three per row also on a laptop (1600 px logical width)
 const BUTTON_H: int = 64
 
+var chapter: int = 0  # index into JobCatalog.chapters() shown now
+
 var _grid: GridContainer
 var _earned: Label
 var _free: Button
+var _tabs: HBoxContainer
+var _hint: Label
+var _progress: JobProgress
 
 
 func _init() -> void:
@@ -43,6 +48,15 @@ func _init() -> void:
 	_earned.add_theme_font_size_override("font_size", 34)
 	_earned.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(_earned)
+
+	_tabs = HBoxContainer.new()
+	_tabs.add_theme_constant_override("separation", 12)
+	box.add_child(_tabs)
+	_hint = Label.new()
+	_hint.add_theme_font_size_override("font_size", 26)
+	_hint.add_theme_color_override("font_color", COL_MUTED)
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_hint)
 
 	# the cards scroll when the window is short, so the buttons at the bottom always stay visible
 	var scroll: ScrollContainer = ScrollContainer.new()
@@ -82,14 +96,54 @@ func _init() -> void:
 
 
 ## has_free_build: offer going back to the free build kept when the first job was started.
-func open(progress: JobProgress, has_free_build: bool = false) -> void:
+## chapter_: chapter to show; -1 = the last open chapter.
+func open(progress: JobProgress, has_free_build: bool = false, chapter_: int = -1) -> void:
+	_progress = progress
 	_free.visible = has_free_build
 	_earned.text = tr("Vyděláno celkem: %s Kč") % JobUi.money(progress.total_earned())
-	for ch: Node in _grid.get_children():
-		ch.queue_free()
-	for id: String in JobCatalog.ids():
-		_grid.add_child(_card(id, progress))
+	if chapter_ < 0:
+		chapter_ = 0
+		while chapter_ + 1 < JobCatalog.CHAPTERS.size() and progress.chapter_unlocked(chapter_ + 1) \
+				and not (JobCatalog.CHAPTERS[chapter_ + 1]["jobs"] as Array).is_empty():
+			chapter_ += 1
+	show_chapter(chapter_)
 	visible = true
+
+
+## Shows the cards of one chapter and highlights its tab.
+func show_chapter(index: int) -> void:
+	var chs: Array[Dictionary] = JobCatalog.chapters()
+	chapter = clampi(index, 0, chs.size() - 1)
+	for ch: Node in _tabs.get_children():
+		_tabs.remove_child(ch)
+		ch.queue_free()
+	for i: int in chs.size():
+		var tab: Button = Button.new()
+		tab.text = chs[i]["title"]
+		tab.toggle_mode = true
+		tab.button_pressed = i == chapter
+		tab.focus_mode = Control.FOCUS_NONE
+		tab.custom_minimum_size = Vector2(0, 52)
+		tab.add_theme_font_size_override("font_size", 26)
+		if not _progress.chapter_unlocked(i):
+			Icons.set_button(tab, "lock", 22)
+		var idx: int = i
+		tab.pressed.connect(func() -> void: show_chapter(idx))
+		_tabs.add_child(tab)
+	for ch: Node in _grid.get_children():
+		_grid.remove_child(ch)
+		ch.queue_free()
+	var jobs: Array[String] = chs[chapter]["jobs"]
+	for id: String in jobs:
+		if not JobCatalog.job(id).is_empty():
+			_grid.add_child(_card(id, _progress))
+	if jobs.is_empty():
+		_hint.text = tr("Zakázky této kapitoly se připravují.")
+	elif not _progress.chapter_unlocked(chapter):
+		_hint.text = tr("Kapitola se odemkne, až budou mít všechny zakázky předchozí kapitoly aspoň jednu hvězdu.")
+	else:
+		_hint.text = ""
+	_hint.visible = not _hint.text.is_empty()
 
 
 func _card(id: String, progress: JobProgress) -> Control:

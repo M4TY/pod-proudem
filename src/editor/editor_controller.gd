@@ -249,7 +249,7 @@ func highlight() -> Dictionary:
 	if highlight_breaker.is_empty():
 		return {}
 	var found: bool = false
-	for dn: Dictionary in (inst.devices[Installation.PANEL_ID] as PlacedDevice).din:
+	for dn: Dictionary in inst.din_list():
 		found = found or dn["id"] == highlight_breaker
 	if not found:
 		highlight_breaker = ""
@@ -281,7 +281,9 @@ func use_device(id: String, index: int = 0) -> void:
 	selected = id
 	if d.type_id.begins_with("switch"):
 		toggle_switch(id, index)
-	elif d.type_id == "socket" and not d.appliance.is_empty():
+	elif d.type_id == "button":
+		press_button(id)
+	elif Catalog.is_socket(d.type_id) and not d.appliance.is_empty():
 		_sync()
 		var load_el: Load = sim.circuit.get_element(id + CircuitBuilder.APPLIANCE_ELEMENT_SUFFIX) as Load
 		if load_el != null:
@@ -292,6 +294,9 @@ func use_device(id: String, index: int = 0) -> void:
 func _click_place(p: Vector2) -> void:
 	if place_type.is_empty():
 		message = tr("Nejdřív vyberte, co chcete položit.")
+		return
+	if not job_id.is_empty() and Catalog.has_din_rail(place_type):
+		message = tr("V zakázce se další rozvaděč nepřidává — pracuje se s tím, co v domě je.")
 		return
 	var h: Dictionary = hover(p)
 	if h["kind"] == "occupied":
@@ -634,7 +639,7 @@ func submit_job(progress: JobProgress) -> Dictionary:
 ## True when the plan has rooms or doors that no catalogue map has (a hand-painted plan).
 func _plan_painted() -> bool:
 	var cur: Dictionary = inst.plan.to_dict()
-	for id: String in [FloorPlan.PLAN_KITCHEN, FloorPlan.PLAN_FLAT, FloorPlan.PLAN_EMPTY]:
+	for id: String in [FloorPlan.PLAN_KITCHEN, FloorPlan.PLAN_FLAT, FloorPlan.PLAN_GARAGE, FloorPlan.PLAN_CABIN, FloorPlan.PLAN_EMPTY]:
 		if FloorPlan.create(id).to_dict() == cur:
 			return false
 	return true
@@ -832,13 +837,34 @@ func toggle_switch(device_id: String, index: int = 0) -> void:
 	sound("switch")
 
 
+## A push-button press: its contact closes for one settled solution (the relays see the pulse) and
+## opens again, whatever the game speed or pause.
+func press_button(device_id: String) -> void:
+	_sync()
+	var sw: SwitchElement = sim.circuit.get_element(device_id) as SwitchElement
+	if sw == null:
+		return
+	sw.toggle()
+	record_events(sim.step(0.0))
+	sw.toggle()
+	record_events(sim.step(0.0))
+	sound("switch")
+
+
 func toggle_din(din_id: String) -> void:
 	_sync()
-	var panel: PlacedDevice = inst.devices[Installation.PANEL_ID]
 	var type: String = ""
-	for dn: Dictionary in panel.din:
+	for dn: Dictionary in inst.din_list():
 		if dn["id"] == din_id:
 			type = str(Catalog.din(dn["type"]).get("kind", ""))
+	if type == "spd" or type == "":  # a surge protection device has no lever
+		return
+	if type == "relay":  # the lever switches the contact by hand
+		var rel: Relay = sim.circuit.get_element(din_id) as Relay
+		if rel != null:
+			rel.toggle()
+			sound("switch")
+		return
 	if type == "main_switch":
 		var l: SwitchElement = sim.circuit.get_element(din_id + ".l") as SwitchElement
 		var n: SwitchElement = sim.circuit.get_element(din_id + ".n") as SwitchElement
@@ -984,10 +1010,10 @@ func device_state(id: String) -> Dictionary:
 	if d != null:
 		if sol == null:
 			return {}
-		if d.type_id == "light":
+		if d.type_id == "light" or d.type_id == "boiler":
 			var cur: float = (sim.circuit.get_element(id) as Load).current if sim.circuit.get_element(id) is Load else 0.0
 			return {"lit": cur > SimConstants.LIGHT_LIT_CURRENT, "current": cur, "voltage": absf(sol.voltage_between(id + "/L", id + "/N"))}
-		if d.type_id == "socket":
+		if Catalog.is_socket(d.type_id):
 			var app: Load = sim.circuit.get_element(id + CircuitBuilder.APPLIANCE_ELEMENT_SUFFIX) as Load
 			return {
 				"voltage": absf(sol.voltage_between(id + "/L", id + "/N")),
@@ -1010,4 +1036,7 @@ func device_state(id: String) -> Dictionary:
 	if el is Rcd:
 		var r: Rcd = el as Rcd
 		return {"closed": r.closed, "current": r.current}
+	if el is Relay:
+		var rl: Relay = el as Relay
+		return {"closed": rl.on, "remaining": rl.remaining, "low_tariff": rl.low_tariff}
 	return {}

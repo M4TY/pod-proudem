@@ -11,6 +11,8 @@ const COL_BOX := Color(0.55, 0.57, 0.6)
 const COL_PANEL := Color(0.82, 0.83, 0.85)
 const COL_PANEL_DOOR := Color(0.7, 0.72, 0.75)
 const COL_SHADE := Color(0.95, 0.94, 0.9)
+const COL_OUTDOOR := Color(0.55, 0.62, 0.7)
+const COL_BOILER := Color(0.93, 0.93, 0.92)
 const ROCKER_SHIFT: float = 0.012  # m, a rocker sits this much up (on) or down (off)
 
 
@@ -34,10 +36,30 @@ static func make(type_id: String, id: String) -> Node3D:
 			var box: MeshInstance3D = _mesh(cyl, COL_BOX)
 			box.rotation.x = PI / 2.0  # cylinder axis across the wall
 			root.add_child(box)
-		"panel":
+		"panel", "subpanel":
 			root.add_child(_mesh(_box(s), COL_PANEL))
 			var door: MeshInstance3D = _mesh(_box(Vector3(s.x - 0.06, s.y - 0.06, s.z + 0.01)), COL_PANEL_DOOR)
 			root.add_child(door)
+		"button":  # white plate with a round push-button
+			root.add_child(_mesh(_box(s), COL_PLATE))
+			var knob: CylinderMesh = CylinderMesh.new()
+			knob.top_radius = 0.025
+			knob.bottom_radius = 0.025
+			knob.height = s.z + 0.014
+			var k: MeshInstance3D = _mesh(knob, COL_ROCKER.darkened(0.15))
+			k.rotation.x = PI / 2.0
+			root.add_child(k)
+		"socket_outdoor":  # grey-blue box with a lid on top
+			root.add_child(_mesh(_box(s), COL_OUTDOOR))
+			var lid: MeshInstance3D = _mesh(_box(Vector3(s.x + 0.01, 0.02, s.z + 0.03)), COL_OUTDOOR.darkened(0.25))
+			lid.position.y = s.y / 2.0
+			root.add_child(lid)
+		"boiler":  # white tank standing across the wall
+			var tank: CylinderMesh = CylinderMesh.new()
+			tank.top_radius = s.x / 2.0
+			tank.bottom_radius = s.x / 2.0
+			tank.height = s.y
+			root.add_child(_mesh(tank, COL_BOILER))
 		"socket":
 			root.add_child(_mesh(_box(s), COL_PLATE))
 			var hole: CylinderMesh = CylinderMesh.new()

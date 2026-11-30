@@ -7,6 +7,8 @@ const DOOR_WIDTH: float = 0.9  # m
 const PLAN_KITCHEN: String = "kitchen_hallway"
 const PLAN_FLAT: String = "flat_2kk"
 const PLAN_EMPTY: String = "empty"
+const PLAN_GARAGE: String = "garage"
+const PLAN_CABIN: String = "cabin"
 const MIN_ROOM_SIZE: float = 1.0  # m
 const _EPS: float = 1e-4
 const _TIE_EPS: float = 1e-3  # in grid steps: clicks that differ by float noise round the same way
@@ -22,6 +24,10 @@ static func create(plan_id: String) -> FloorPlan:
 			return kitchen_hallway()
 		PLAN_FLAT:
 			return flat_2kk()
+		PLAN_GARAGE:
+			return garage()
+		PLAN_CABIN:
+			return cabin()
 		PLAN_EMPTY:
 			return FloorPlan.new()
 	return null
@@ -33,6 +39,30 @@ static func kitchen_hallway() -> FloorPlan:
 	p.rooms.append({"name": String(TranslationServer.translate("Chodba")), "rect": Rect2(4, 0, 1.5, 5)})
 	p.doors.append(Vector2(4, 1.45))
 	p.doors.append(Vector2(4.75, 5))
+	p.rebuild_walls()
+	return p
+
+
+## Chapter 2: the house hallway with the panel; across a 17 m yard a garage with a workshop behind it.
+static func garage() -> FloorPlan:
+	var p: FloorPlan = FloorPlan.new()
+	p.rooms.append({"name": String(TranslationServer.translate("Chodba")), "rect": Rect2(0, 0, 3, 4)})
+	p.rooms.append({"name": String(TranslationServer.translate("Garáž")), "rect": Rect2(20, 0, 6, 5)})
+	p.rooms.append({"name": String(TranslationServer.translate("Dílna")), "rect": Rect2(20, 5, 6, 3)})
+	for d: Vector2 in [Vector2(1.5, 4), Vector2(20, 2.5), Vector2(23, 0), Vector2(23, 5)]:
+		p.doors.append(d)
+	p.rebuild_walls()
+	return p
+
+
+## Chapter 2: the house hallway with the main panel; at the end of a 25 m garden a cabin (chata).
+static func cabin() -> FloorPlan:
+	var p: FloorPlan = FloorPlan.new()
+	p.rooms.append({"name": String(TranslationServer.translate("Chodba")), "rect": Rect2(0, 0, 3, 4)})
+	p.rooms.append({"name": String(TranslationServer.translate("Pokoj")), "rect": Rect2(28, 0, 5, 4)})
+	p.rooms.append({"name": String(TranslationServer.translate("Kuchyňka")), "rect": Rect2(28, 4, 5, 3)})
+	for d: Vector2 in [Vector2(1.5, 4), Vector2(28, 2.5), Vector2(30.5, 4)]:
+		p.doors.append(d)
 	p.rebuild_walls()
 	return p
 

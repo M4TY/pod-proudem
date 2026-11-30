@@ -1,8 +1,8 @@
 extends TestCase
 
 
-func test_six_jobs_in_order() -> void:
-	assert_eq(JobCatalog.ids(), ["hall_light", "kitchen_sockets", "fix_tripping", "staircase", "fix_pe", "flat"] as Array[String])
+func test_six_jobs_in_order() -> void:  # chapter 1, unchanged
+	assert_eq(JobCatalog.ids().slice(0, 6), ["hall_light", "kitchen_sockets", "fix_tripping", "staircase", "fix_pe", "flat"] as Array[String])
 
 
 func test_job_fields() -> void:

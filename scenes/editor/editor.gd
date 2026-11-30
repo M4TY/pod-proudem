@@ -55,6 +55,8 @@ const PICKER_FONT_SIZE: int = 26
 const MAP_CHOICES: Array = [
 	["Kuchyň + chodba", FloorPlan.PLAN_KITCHEN],
 	["Byt 2+kk", FloorPlan.PLAN_FLAT],
+	["Garáž s dílnou", FloorPlan.PLAN_GARAGE],
+	["Chata na konci zahrady", FloorPlan.PLAN_CABIN],
 	["Prázdný pozemek — namaluj si byt", FloorPlan.PLAN_EMPTY],
 ]
 
@@ -121,6 +123,29 @@ func _ready() -> void:
 			set_view_3d(true)
 			house.set_yaw(30.0)
 			house.set_show_cables(true)
+		elif shot_name == "new_devices" or shot_name == "new_devices3d":  # outdoor socket and boiler
+			_acceptance_ids()
+			_demo_place("socket_outdoor", Vector2(0.0, 2.5))
+			_demo_place("boiler", Vector2(0.0, 1.2))
+			_demo_place("button", Vector2(1.0, 3.5))
+			if shot_name == "new_devices3d":
+				set_view_3d(true)
+		elif shot_name == "panel_spd":  # panel detail with a surge protection device wired L, N, PE
+			_build_detail_panel()
+			var spd: String = ctl.inst.add_din("spd")
+			var pp: String = Installation.PANEL_ID + "/"
+			for w: Array in [[Catalog.COLOR_L, "hv1/L_out", "/L_in"], [Catalog.COLOR_N, "hv1/N_out", "/N_in"], [Catalog.COLOR_PE, "bar.PE", "/PE"]]:
+				var j: String = ctl.inst.add_jumper(w[0])
+				ctl.inst.connect_wire(j + "/a", pp + w[1])
+				ctl.inst.connect_wire(j + "/b", pp + spd + w[2])
+			_refresh()
+		elif shot_name == "panel_relays":  # panel detail with a staircase timer and an impulse relay
+			_build_detail_panel()
+			ctl.inst.add_din("stair_timer")
+			ctl.inst.add_din("impulse_relay")
+			ctl.inst.add_din("contactor")
+			ctl.inst.add_din("hdo")
+			_refresh()
 		elif shot_name == "detail_panel":
 			_build_detail_panel()
 		elif shot_name == "editor_acceptance":
@@ -129,6 +154,13 @@ func _ready() -> void:
 			_build_cable_hint()
 		elif shot_name == "detail_multimeter":
 			_build_detail_multimeter()
+		elif shot_name == "revision_hint":  # RCD test with the probes the wrong way round: a long hint
+			_build_detail_panel()
+			detail.set_mode(DetailController.DetailMode.REVISION)
+			detail.dc.set_revision_test(DetailController.RevisionTest.RCD)
+			detail.dc.probe("panel/bar.PE")
+			detail.dc.probe("panel/fi1/L_out")
+			_refresh()
 		elif shot_name == "detail_revision":
 			_build_detail_revision()
 		elif shot_name == "plan_clamp":
@@ -156,6 +188,8 @@ func _ready() -> void:
 			_refresh()
 		elif shot_name == "main_menu":
 			_show_menu(true)
+		elif shot_name == "garage_plan":
+			_choose_map(FloorPlan.PLAN_GARAGE)
 		elif shot_name == "flat_2kk":
 			_choose_map(FloorPlan.PLAN_FLAT)
 		elif shot_name == "job_list":
@@ -163,6 +197,19 @@ func _ready() -> void:
 			ctl.inst.insert_typical_panel()  # a free build, kept when the job starts
 			_start_job("hall_light")
 			_show_job_list()
+		elif shot_name == "job_list_ch2":  # chapter 1 done, chapter 2 open
+			for jid: String in JobCatalog.chapters()[0]["jobs"]:
+				progress.record(jid, 2)
+			_show_job_list()
+		elif shot_name == "job_cabin" or shot_name == "subpanel_detail":  # the cabin job; its sub-panel detail
+			_start_job("cabin")
+			if shot_name == "subpanel_detail":
+				for did: String in ctl.inst.devices:
+					if (ctl.inst.devices[did] as PlacedDevice).type_id == "subpanel":
+						ctl.open_detail(did)
+				_refresh()
+		elif shot_name == "job_workshop":  # a chapter 2 job on the garage map
+			_start_job("workshop")
 		elif shot_name == "job_panel":
 			_start_job("kitchen_sockets")
 		elif shot_name == "job_panel_flat":
@@ -350,7 +397,8 @@ func _show_menu(can_continue: bool) -> void:
 
 func _show_job_list() -> void:
 	job_result.visible = false
-	job_list.open(progress, ctl.has_free_build() and not ctl.job_id.is_empty())  # only offered from inside a job
+	# free build only offered from inside a job; open on the chapter of the job in progress
+	job_list.open(progress, ctl.has_free_build() and not ctl.job_id.is_empty(), JobCatalog.chapter_of(ctl.job_id))
 
 
 ## „Moje volná stavba“ in the job list: back to the free build, list and menu closed.

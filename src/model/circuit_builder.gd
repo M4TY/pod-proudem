@@ -18,11 +18,13 @@ static func build(inst: Installation) -> Circuit:
 	for id: String in inst.devices:
 		var d: PlacedDevice = inst.devices[id]
 		match d.type_id:
-			"socket":
+			"socket", "socket_outdoor":
 				_add_socket(c, d)
 			"light":
 				c.add(Load.new(d.id, d.id + "/L", d.id + "/N", 60.0))
-			"switch_1":
+			"boiler":
+				c.add(Load.new(d.id, d.id + "/L", d.id + "/N", Catalog.BOILER_POWER))
+			"switch_1", "button":
 				_add_switch(c, d, SwitchElement.Kind.SINGLE_1)
 			"switch_5":
 				_add_switch(c, d, SwitchElement.Kind.SERIES_5)
@@ -32,6 +34,8 @@ static func build(inst: Installation) -> Circuit:
 				_add_switch(c, d, SwitchElement.Kind.CROSS_7)
 			"panel":
 				_add_panel(c, d)
+			"subpanel":
+				_add_din_devices(c, d)
 	return c
 
 
@@ -64,6 +68,11 @@ static func _add_panel(c: Circuit, d: PlacedDevice) -> void:
 	c.connect_terminals(fuse.terminal("1"), "panel/supply.L")
 	c.connect_terminals("panel.grid.PEN", "panel/supply.PEN")
 	c.add(Resistor.new("panel.electrode", d.id + "/bar.PE", SimConstants.LOCAL_EARTH, SimConstants.EARTH_ELECTRODE_R))
+	_add_din_devices(c, d)
+
+
+## The DIN devices of a panel or sub-panel; their points are "<device>/<din id>/<terminal>".
+static func _add_din_devices(c: Circuit, d: PlacedDevice) -> void:
 	for dn: Dictionary in d.din:
 		var id: String = dn["id"]
 		var p: String = d.id + "/" + id + "/"
@@ -81,6 +90,18 @@ static func _add_panel(c: Circuit, d: PlacedDevice) -> void:
 				c.add(rcd)
 				for t: String in Catalog.din("rcd")["terminals"]:
 					c.connect_terminals(p + t, id + "." + t)
+			"relay":
+				var rk: Relay.Kind = {"timer": Relay.Kind.TIMER, "impulse": Relay.Kind.IMPULSE,
+						"contactor": Relay.Kind.CONTACTOR, "hdo": Relay.Kind.HDO}[str(Catalog.din(dn["type"])["relay"])]
+				var rel: Relay = Relay.new(id, rk)
+				c.add(rel)
+				# panel terminal -> element terminal (the element names its coil and contact ends)
+				var coil_t: String = {Relay.Kind.TIMER: "3", Relay.Kind.HDO: "L_in"}.get(rk, "A1_in")
+				var ref_t: String = "N_in" if rk in [Relay.Kind.TIMER, Relay.Kind.HDO] else "A2"
+				c.connect_terminals(p + coil_t, rel.coil_in())
+				c.connect_terminals(p + ref_t, rel.coil_ref())
+				c.connect_terminals(p + "L_in", rel.contact_in())
+				c.connect_terminals(p + "out", rel.contact_out())
 			"rcbo":
 				var rspec: Dictionary = Catalog.din(dn["type"])
 				var rb: Rcd = Rcd.new(id, 40.0, float(rspec["residual"]))
@@ -107,22 +128,11 @@ static func _kind(dn: Dictionary) -> String:
 
 ## Human-readable (Czech) name of a simulation element id, for events and messages.
 static func display_name(inst: Installation, sim_id: String) -> String:
-	var panel: PlacedDevice = inst.devices.get(Installation.PANEL_ID)
-	if panel != null:
-		for dn: Dictionary in panel.din:
-			var did: String = dn["id"]
-			match _kind(dn):
-				"breaker", "rcbo":
-					if sim_id == did or (_kind(dn) == "rcbo" and sim_id == did + ".b"):
-						var base: String = str(Catalog.din(dn["type"])["name"])
-						var rank: int = _din_rank(panel, dn)
-						return base if rank == 1 else "%s (%d)" % [base, rank]
-				"rcd":
-					if sim_id == did:
-						return _tr("Chránič")
-				"main_switch":
-					if sim_id == did + ".l" or sim_id == did + ".n":
-						return _tr("Hlavní vypínač")
+	for entry: Dictionary in inst.all_din():
+		var name: String = _din_name(inst, entry, sim_id)
+		if not name.is_empty():
+			# a device in a sub-panel says where it is ("Jistič B16 – Podružná rozvodnice 1")
+			return name if entry["owner"] == Installation.PANEL_ID else "%s – %s" % [name, _device_name(inst, entry["owner"])]
 	if sim_id == SUPPLY_FUSE:
 		return _tr("Hlavní jistič před elektroměrem")
 	if inst.wires.has(sim_id):
@@ -140,9 +150,9 @@ static func display_name(inst: Installation, sim_id: String) -> String:
 	if inst.devices.has(dev_id) and dev_id != Installation.PANEL_ID:
 		var d: PlacedDevice = inst.devices[dev_id]
 		if suffix.is_empty():
-			if d.type_id == "light" or d.type_id == "socket" or d.type_id == "junction_box" or d.type_id.begins_with("switch"):
+			if d.type_id in ["light", "socket", "socket_outdoor", "boiler", "button", "junction_box", "subpanel"] or d.type_id.begins_with("switch"):
 				return _device_name(inst, dev_id)
-		elif d.type_id == "socket" and not d.appliance.is_empty():
+		elif Catalog.is_socket(d.type_id) and not d.appliance.is_empty():
 			var spec: Dictionary = Catalog.appliance(d.appliance)
 			return "%s %s %s" % [spec["name"], _tr("v zásuvce"), ordinal(inst, d)]
 	return sim_id
@@ -157,6 +167,14 @@ static func _device_name(inst: Installation, dev_id: String) -> String:
 			return "%s %s" % [_tr("Světlo"), ordinal(inst, d)]
 		"socket":
 			return "%s %s" % [_tr("Zásuvka"), ordinal(inst, d)]
+		"socket_outdoor":
+			return "%s %s" % [_tr("Venkovní zásuvka"), ordinal(inst, d)]
+		"boiler":
+			return "%s %s" % [_tr("Bojler"), ordinal(inst, d)]
+		"subpanel":
+			return "%s %s" % [_tr("Podružná rozvodnice"), ordinal(inst, d)]
+		"button":
+			return "%s %s" % [_tr("Tlačítko"), ordinal(inst, d)]
 		"junction_box":
 			return "%s %s" % [_tr("Krabice"), ordinal(inst, d)]
 	if d.type_id.begins_with("switch"):
@@ -175,6 +193,29 @@ static func ordinal(inst: Installation, d: PlacedDevice) -> String:
 		if o == d:
 			return str(n)
 	return str(n)
+
+
+## Name of DIN entry {"owner", "dn"} when `sim_id` is one of its elements, else "".
+static func _din_name(inst: Installation, entry: Dictionary, sim_id: String) -> String:
+	var panel: PlacedDevice = inst.devices[entry["owner"]]
+	var dn: Dictionary = entry["dn"]
+	var did: String = dn["id"]
+	match _kind(dn):
+		"breaker", "rcbo":
+			if sim_id == did or (_kind(dn) == "rcbo" and sim_id == did + ".b"):
+				var base: String = str(Catalog.din(dn["type"])["name"])
+				var rank: int = _din_rank(panel, dn)
+				return base if rank == 1 else "%s (%d)" % [base, rank]
+		"rcd":
+			if sim_id == did:
+				return _tr("Chránič")
+		"relay":
+			if sim_id == did:
+				return str(Catalog.din(dn["type"])["name"])
+		"main_switch":
+			if sim_id == did + ".l" or sim_id == did + ".n":
+				return _tr("Hlavní vypínač")
+	return ""
 
 
 static func _din_rank(panel: PlacedDevice, dn: Dictionary) -> int:

@@ -427,14 +427,17 @@ func _build_menu(d: PlacedDevice) -> void:
 	if d.id == Installation.PANEL_ID and not d.cover:
 		for fault: String in Diagnostics.panel_faults(ctl):
 			_menu_warning(fault)
-	if d.id == Installation.PANEL_ID:
-		var cover_b: Button = _menu_button(tr("Sundat kryt") if d.cover else tr("Nasadit kryt"),
-			func() -> void: dc.set_cover(not ctl.inst.panel_cover()))
-		Icons.set_button(cover_b, "unlock" if d.cover else "lock", 22)
-		cover_b.alignment = HORIZONTAL_ALIGNMENT_CENTER
-		if d.cover:
-			_menu_help(tr("Pod krytem jsou vidět jen páčky a lišta se štítky. Klikni na štítek a napiš, co jistič jistí. Žluté T na chrániči ho otestuje. Zapojovat a měřit jde až po sundání krytu."))
-			return
+	if Catalog.has_din_rail(d.type_id):
+		if d.id == Installation.PANEL_ID:  # only the main panel has a cover
+			var cover_b: Button = _menu_button(tr("Sundat kryt") if d.cover else tr("Nasadit kryt"),
+				func() -> void: dc.set_cover(not ctl.inst.panel_cover()))
+			Icons.set_button(cover_b, "unlock" if d.cover else "lock", 22)
+			cover_b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+			if d.cover:
+				_menu_help(tr("Pod krytem jsou vidět jen páčky a lišta se štítky. Klikni na štítek a napiš, co jistič jistí. Žluté T na chrániči ho otestuje. Zapojovat a měřit jde až po sundání krytu."))
+				return
+		else:
+			_menu_help(tr("Podružná rozvodnice: přívodní kabel zapoj L na vstup hlavního vypínače (nebo jističe), N na lištu N a PE na lištu PE."))
 		_menu.add_child(HSeparator.new())
 		_menu_label(tr("Přidat přístroj:"))
 		var pair: HBoxContainer = _menu_row()
@@ -443,6 +446,13 @@ func _build_menu(d: PlacedDevice) -> void:
 		_menu_breaker_row(tr("Jistič B:"), "B")
 		_menu_breaker_row(tr("Jistič C:"), "C")
 		_menu_rcbo_row(tr("Chráničojistič:"))
+		var extra: HBoxContainer = _menu_row()
+		_menu_button(tr("Svodič přepětí"), func() -> void: dc.add_din("spd"), extra)
+		_menu_button(tr("Automat"), func() -> void: dc.add_din("stair_timer"), extra)
+		_menu_button(tr("Impulzní relé"), func() -> void: dc.add_din("impulse_relay"), extra)
+		var extra2: HBoxContainer = _menu_row()
+		_menu_button(tr("Stykač"), func() -> void: dc.add_din("contactor"), extra2)
+		_menu_button(tr("Přijímač HDO"), func() -> void: dc.add_din("hdo"), extra2)
 		# one row of three jumper buttons: the colour is the wire colour (L brown, N blue, PE green-yellow)
 		var jumpers: HBoxContainer = _menu_row()
 		var jl: Label = Label.new()
@@ -465,10 +475,11 @@ func _build_menu(d: PlacedDevice) -> void:
 			for fc: String in ["font_color", "font_hover_color", "font_pressed_color"]:
 				jb.add_theme_color_override(fc, Color.BLACK if dark_text else Color.WHITE)
 			jb.tooltip_text = tr("Propojka ") + String(j[0])
-		_menu.add_child(HSeparator.new())
-		_typical_button = _menu_button(tr("Vložit typickou sestavu"), func() -> void: dc.insert_typical())
+		if d.id == Installation.PANEL_ID:
+			_menu.add_child(HSeparator.new())
+			_typical_button = _menu_button(tr("Vložit typickou sestavu"), func() -> void: dc.insert_typical())
 		_menu_help(tr("Páčka na přístroji = zapnout / vypnout. × = odebrat přístroj. Táhni přístroj = přesunout ho na liště."))
-	elif d.type_id in ["junction_box", "socket", "light"] or d.type_id.begins_with("switch"):
+	elif d.type_id in ["junction_box", "socket", "socket_outdoor", "boiler", "button", "light"] or d.type_id.begins_with("switch"):
 		_menu_label(tr("Přidat svorku:"))
 		_menu_button(tr("Přidat WAGO 3"), func() -> void: dc.add_wago("wago_3"))
 		_menu_button(tr("Přidat WAGO 5"), func() -> void: dc.add_wago("wago_5"))
@@ -583,7 +594,7 @@ func _ensure_layout() -> void:
 			var names: Array[String] = []
 			for dev: String in Diagnostics.breaker_reach(ctl, dn["id"])["devices"]:
 				var pd: PlacedDevice = ctl.inst.devices.get(dev)
-				if pd != null and pd.type_id in ["socket", "light"]:
+				if pd != null and pd.type_id in ["socket", "socket_outdoor", "boiler", "light"]:
 					names.append(CircuitBuilder.display_name(ctl.inst, dev))
 			_placeholders[dn["id"]] = ", ".join(names)
 	_din_terms.clear()
@@ -604,12 +615,18 @@ func _plan_area() -> Vector2:
 	return Vector2(_canvas.size.x, _canvas.size.y - END_BAND)
 
 
+## The main panel or a sub-panel (DIN rail, bars, jumpers).
 func _is_panel() -> bool:
+	return ctl.inst.devices.has(_device) and Catalog.has_din_rail((ctl.inst.devices[_device] as PlacedDevice).type_id)
+
+
+## Only the main panel: meter, supply terminals, main fuse and cover.
+func _is_main() -> bool:
 	return _device == Installation.PANEL_ID
 
 
 func _covered() -> bool:
-	return _is_panel() and ctl.inst.panel_cover()
+	return _is_main() and ctl.inst.panel_cover()
 
 
 func _rail_rect() -> Rect2:
@@ -778,7 +795,10 @@ func _short(p: Dictionary) -> String:
 	var id: String = p["id"]
 	var parts: PackedStringArray = id.split("/")
 	if parts.size() == 3:
-		return parts[2].get_slice("_", 0) if parts[2].contains("_") else "L"
+		var t0: String = parts[2]
+		if t0.contains("_"):
+			return t0.get_slice("_", 0)
+		return "L" if t0 in ["in", "out"] else t0  # breaker in/out carry L; PE, A2, 3 are named
 	return p["label"]
 
 
@@ -787,6 +807,8 @@ func _full_label(p: Dictionary) -> String:
 	var parts: PackedStringArray = id.split("/")
 	if parts.size() == 3:
 		var t: String = parts[2]
+		if not t.contains("_") and not t in ["in", "out"]:  # PE, coil A2, trigger 3
+			return "%s – %s" % [str(p["label"]).trim_suffix(" " + t), t]
 		var side: String = tr("vstup") if t.ends_with("in") else tr("výstup")
 		var conductor: String = t.get_slice("_", 0) if t.contains("_") else "L"
 		return "%s – %s %s" % [str(p["label"]).trim_suffix(" " + t), conductor, side]
@@ -950,7 +972,7 @@ func _click(pos: Vector2) -> void:
 
 
 func _hit(pos: Vector2) -> Dictionary:
-	if _is_panel() and _supply_fuse_rects()[1].grow(10.0).has_point(pos):
+	if _is_main() and _supply_fuse_rects()[1].grow(10.0).has_point(pos):
 		return {"kind": "supply_lever"}
 	for id: String in _tests:
 		if (_tests[id] as Rect2).grow(4.0).has_point(pos):
@@ -1069,7 +1091,8 @@ func _draw_canvas() -> void:
 	if _is_panel():
 		PanelDrawing.draw_enclosure(c, _box_rect())
 		_draw_rail()
-		_draw_meter()
+		if _is_main():
+			_draw_meter()
 	_draw_links()  # also places the jumper caps, so hover is resolved after it
 	var hov: Dictionary = _hit(_mouse) if hover_enabled else {}
 	if _is_panel():
@@ -1155,6 +1178,11 @@ func _draw_modules(hov: Dictionary) -> void:
 			rating = "%d A" % int(spec["rating"])
 		elif kind in ["rcd", "rcbo"]:
 			rating = "30 mA"
+		elif kind == "relay" and str(spec["relay"]) == "hdo":
+			rating = tr("signál NT") if bool(ctl.device_state(id).get("low_tariff", false)) else tr("signál VT")
+		elif kind == "relay" and str(spec["relay"]) == "timer":
+			var left: float = float(ctl.device_state(id).get("remaining", 0.0))
+			rating = "%d s" % ceili(left) if left > 0.0 else "%d s" % int(Relay.STAIR_TIME)
 		# the × shows only while the mouse is over this device, so a narrow breaker keeps its whole
 		# width for the label ("B10" on a laptop screen)
 		var show_x: bool = dc.mode == DetailController.DetailMode.WIRE and not _covered() \
