@@ -10,7 +10,7 @@ const END_STEP: float = 0.06
 const END_GROUP_GAP: float = 0.03
 
 ## WIRE connects conductors; the instrument modes only measure and never change the wiring.
-enum DetailMode { WIRE, TESTER, VOLTMETER, OHMMETER, REVISION }
+enum DetailMode { WIRE, TESTER, DUOTESTER, VOLTMETER, OHMMETER, REVISION }
 
 ## The three revision measurements; the first probe is on L (or the measured point), the second on PE.
 enum RevisionTest { LOOP, INSULATION, RCD }
@@ -309,7 +309,7 @@ func probe(point_or_end: String) -> void:
 		DetailMode.TESTER:
 			probe_a = point_or_end
 			probe_b = ""
-		DetailMode.VOLTMETER, DetailMode.OHMMETER, DetailMode.REVISION:
+		DetailMode.DUOTESTER, DetailMode.VOLTMETER, DetailMode.OHMMETER, DetailMode.REVISION:
 			if probe_a.is_empty() or not probe_b.is_empty():
 				probe_a = point_or_end
 				probe_b = ""
@@ -329,6 +329,9 @@ func refresh_reading() -> void:
 	match mode:
 		DetailMode.TESTER:
 			reading = Instruments.tester(ctl, probe_a)
+		DetailMode.DUOTESTER:
+			if not probe_b.is_empty():
+				reading = Instruments.duo_tester(ctl, probe_a, probe_b)
 		DetailMode.VOLTMETER:
 			if not probe_b.is_empty():
 				reading = Instruments.voltmeter(ctl, probe_a, probe_b)

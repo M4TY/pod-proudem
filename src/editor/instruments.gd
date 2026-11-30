@@ -7,6 +7,7 @@ extends RefCounted
 const OHM_SOURCE_ID: String = "ohm.test"
 const OHM_SOURCE_KEY: String = "ohm.test:v"
 const PROTECTIVE_CORE: String = "PE"
+const DUO_STEPS: Array[float] = [12.0, 50.0, 120.0, 230.0, 400.0]  # LED ladder of the two-pole tester, V
 
 
 ## Auxiliary 1 V source of the ohmmeter: `pos` against EARTH.
@@ -67,6 +68,26 @@ static func tester(ctl: EditorController, point: String) -> Dictionary:
 	var note: String = _tr("Zkoušečka svítí — na bodu je napětí proti zemi.") if live \
 		else _tr("Zkoušečka nesvítí — na bodu není napětí proti zemi.")
 	return _res(true, u, _tr("Fáze!") if live else _tr("Bez fáze"), note)
+
+
+## Two-pole voltage tester (like a Duspol): the LED ladder lights up to the voltage between the tips.
+static func duo_tester(ctl: EditorController, a: String, b: String) -> Dictionary:
+	var u: float = absf(_solution(ctl).voltage_between(a, b))
+	var lit: int = duo_lit(u)
+	var note: String = _tr("Žádná LED nesvítí — mezi hroty není napětí.") if lit == 0 \
+		else _tr("Mezi hroty je napětí. Svítí LED až do %d V.") % int(DUO_STEPS[lit - 1])
+	var r: Dictionary = _res(true, u, "%d V" % int(DUO_STEPS[lit - 1]) if lit > 0 else _tr("bez napětí"), note)
+	r["leds"] = lit
+	return r
+
+
+## How many LEDs of DUO_STEPS light at voltage u (an LED lights from 85 % of its step).
+static func duo_lit(u: float) -> int:
+	var n: int = 0
+	for step: float in DUO_STEPS:
+		if u >= step * 0.85:
+			n += 1
+	return n
 
 
 static func voltmeter(ctl: EditorController, a: String, b: String) -> Dictionary:

@@ -23,6 +23,7 @@ const SHOCK_FADE_S: float = 0.3
 const DETAIL_MODE_KEYS: Dictionary = {
 	KEY_W: DetailController.DetailMode.WIRE,
 	KEY_T: DetailController.DetailMode.TESTER,
+	KEY_D: DetailController.DetailMode.DUOTESTER,
 	KEY_V: DetailController.DetailMode.VOLTMETER,
 	KEY_O: DetailController.DetailMode.OHMMETER,
 	KEY_R: DetailController.DetailMode.REVISION,
@@ -100,6 +101,12 @@ func _ready() -> void:
 			_build_detail_panel()
 			ctl.toggle_supply()
 			_demo_ticks()
+		elif shot_name == "duo_tester":  # panel detail, two-pole tester on supply L and PEN
+			_build_detail_panel()
+			detail.set_mode(DetailController.DetailMode.DUOTESTER)
+			detail.dc.probe("panel/supply.L")
+			detail.dc.probe("panel/supply.PEN")
+			_refresh()
 		elif shot_name == "detail_panel":
 			_build_detail_panel()
 		elif shot_name == "editor_acceptance":

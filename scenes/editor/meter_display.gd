@@ -28,6 +28,10 @@ const COL_RED := Color(0.92, 0.15, 0.12)
 const COL_BLACK := Color(0.05, 0.05, 0.05)
 const COL_NEON_OFF := Color(0.45, 0.42, 0.38)
 const COL_NEON_ON := Color(1.0, 0.55, 0.1)
+const COL_LED_OFF := Color(0.3, 0.32, 0.3)
+const COL_LED_ON := Color(1.0, 0.82, 0.15)
+const COL_LED_HIGH := Color(1.0, 0.3, 0.2)  # 230 V and 400 V: dangerous
+const LED_ROW_H: float = 58.0
 
 enum Neon { NONE, OFF, ON }
 
@@ -42,6 +46,7 @@ var _neon: int = Neon.NONE
 var _verdict: String = ""  # revision verdict under the value, green when _verdict_pass
 var _verdict_pass: bool = false
 var _layout_h: float = 0.0
+var _leds: int = -1  # two-pole tester: lit LEDs of Instruments.DUO_STEPS, -1 = no LED ladder
 
 
 func _ready() -> void:
@@ -51,8 +56,9 @@ func _ready() -> void:
 ## mode: instrument name; probes: [[Color, label], ...]; value: big text ("" = dashes);
 ## caption: small line just above the value; lines: extra lines under the value; neon: Neon.*.
 func show_reading(mode: String, probes: Array[Array], value: String, ok: bool, caption: String,
-		lines: Array[String], note: String, neon: int, verdict: String = "", verdict_pass: bool = false) -> void:
-	if verdict == _verdict and verdict_pass == _verdict_pass and mode == _mode and probes == _probes and value == _value and ok == _value_ok and caption == _caption \
+		lines: Array[String], note: String, neon: int, verdict: String = "", verdict_pass: bool = false,
+		leds: int = -1) -> void:
+	if leds == _leds and verdict == _verdict and verdict_pass == _verdict_pass and mode == _mode and probes == _probes and value == _value and ok == _value_ok and caption == _caption \
 			and lines == _lines and note == _note and neon == _neon:
 		return
 	_mode = mode
@@ -65,6 +71,7 @@ func show_reading(mode: String, probes: Array[Array], value: String, ok: bool, c
 	_neon = neon
 	_verdict = verdict
 	_verdict_pass = verdict_pass
+	_leds = leds
 	_relayout()
 	queue_redraw()
 
@@ -114,6 +121,7 @@ func _relayout() -> void:
 	h += _value_size() + 16.0
 	h += _lines.size() * (LINE_SIZE + 6.0)
 	h += _verdict_height()
+	h += _led_height()
 	h += LCD_INSET
 	if not _note.is_empty():
 		h += 8.0 + _wrap(_note, NOTE_SIZE).size() * (NOTE_SIZE + 4.0)
@@ -166,6 +174,8 @@ func _draw() -> void:
 		for line: String in _wrap(_verdict, VERDICT_SIZE):
 			y += VERDICT_SIZE + 4.0
 			draw_string(font, Vector2(x, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, VERDICT_SIZE, COL_PASS if _verdict_pass else COL_FAIL)
+	if _leds >= 0:
+		_draw_leds(y + 10.0)
 	y = lcd_top + lcd_h
 	if not _note.is_empty():
 		y += 8.0
@@ -183,11 +193,35 @@ func _lcd_height() -> float:
 	h += _value_size() + 16.0
 	h += _lines.size() * (LINE_SIZE + 6.0)
 	h += _verdict_height()
+	h += _led_height()
 	return h
 
 
 func _verdict_height() -> float:
 	return 0.0 if _verdict.is_empty() else _wrap(_verdict, VERDICT_SIZE).size() * (VERDICT_SIZE + 4.0) + 6.0
+
+
+func _led_height() -> float:
+	return LED_ROW_H if _leds >= 0 else 0.0
+
+
+## The LED ladder of a two-pole tester: one round LED per voltage step, its value under it.
+func _draw_leds(top: float) -> void:
+	var steps: Array[float] = Instruments.DUO_STEPS
+	var x0: float = PAD + LCD_INSET
+	var gap: float = _inner_w() / steps.size()
+	for i: int in steps.size():
+		var c: Vector2 = Vector2(x0 + gap * (i + 0.5), top + 12.0)
+		var on: bool = i < _leds
+		var col: Color = (COL_LED_HIGH if steps[i] >= 230.0 else COL_LED_ON) if on else COL_LED_OFF
+		if on:
+			draw_circle(c, 17.0, Color(col, 0.25))
+		draw_circle(c, 11.0, col)
+		draw_circle(c, 11.0, Color(0, 0, 0, 0.6), false, 1.5, true)
+		var t: String = "%d" % int(steps[i])
+		var tw: float = _font().get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		draw_string(_font(), Vector2(c.x - tw / 2.0, top + 44.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 16,
+			COL_DIGITS if on else COL_DIGITS_DIM)
 
 
 ## Glass neon lamp of a voltage tester: two electrodes, glowing orange when lit.

@@ -150,8 +150,8 @@ func setup(ctl_: EditorController) -> void:
 	var modes: HBoxContainer = HBoxContainer.new()
 	modes.add_theme_constant_override("separation", 6)
 	col.add_child(modes)
-	var names: Array[String] = [tr("Zapojovat"), tr("Zkoušečka"), tr("Multimetr"), tr("Ohmmetr"), tr("Revize")]
-	var keys: Array[String] = ["W", "T", "V", "O", "R"]
+	var names: Array[String] = [tr("Zapojovat"), tr("Zkoušečka"), tr("Dvoupólová"), tr("Multimetr"), tr("Ohmmetr"), tr("Revize")]
+	var keys: Array[String] = ["W", "T", "D", "V", "O", "R"]
 	for i: int in names.size():
 		var b: Button = Button.new()
 		b.text = "%s (%s)" % [names[i], keys[i]]
@@ -338,6 +338,8 @@ func _refresh_mode() -> void:
 			_hint.text = tr("Klikni na konec vodiče dole, pak na svorku = zapojit. Klik na zapojený konec = odpojit.")
 		DetailController.DetailMode.TESTER:
 			_hint.text = tr("Zkoušečka: klikni na svorku nebo konec vodiče = je tam fáze?")
+		DetailController.DetailMode.DUOTESTER:
+			_hint.text = tr("Dvoupólová zkoušečka: první hrot, pak druhý. Ověř L–N, L–PE i N–PE.")
 		DetailController.DetailMode.VOLTMETER:
 			_hint.text = tr("Multimetr: klikni na první bod (červený hrot), pak na druhý (černý hrot).")
 		DetailController.DetailMode.OHMMETER:
@@ -361,6 +363,7 @@ func _update_meter() -> void:
 	var note: String = str(r.get("note", ""))
 	var neon: int = MeterDisplay.Neon.NONE
 	var mode_name: String = ""
+	var leds: int = -1  # two-pole tester LED ladder: lit count, -1 = no ladder
 	match dc.mode:
 		DetailController.DetailMode.TESTER:
 			mode_name = tr("Zkoušečka")
@@ -368,6 +371,13 @@ func _update_meter() -> void:
 			neon = MeterDisplay.Neon.ON if lit else MeterDisplay.Neon.OFF
 			if r.is_empty():
 				note = tr("Klikni na bod.")
+		DetailController.DetailMode.DUOTESTER:
+			mode_name = tr("Dvoupólová zkoušečka")
+			leds = int(r.get("leds", 0))
+			if dc.probe_a.is_empty():
+				note = tr("Klikni na první bod (červený hrot).")
+			elif dc.probe_b.is_empty():
+				note = tr("Teď klikni na druhý bod (černý hrot).")
 		DetailController.DetailMode.VOLTMETER:
 			mode_name = tr("Multimetr — napětí")
 			if dc.probe_a.is_empty():
@@ -389,7 +399,7 @@ func _update_meter() -> void:
 			note = tr("Teď klikni na druhý bod (PE).")
 		if ok and not r.is_empty() and str(r.get("verdict", "")) != value:
 			verdict = str(r["verdict"])
-	_meter.show_reading(mode_name, probes, value, ok, "", [] as Array[String], note, neon, verdict, bool(r.get("pass", false)))
+	_meter.show_reading(mode_name, probes, value, ok, "", [] as Array[String], note, neon, verdict, bool(r.get("pass", false)), leds)
 
 
 ## Fixed-width, always visible test button; the chosen test is filled blue.
