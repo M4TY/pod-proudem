@@ -20,7 +20,7 @@ var _scroll: ScrollContainer
 var _inner: VBoxContainer
 var _check_button: Button
 var _submit_button: Button
-var _busy_label: Label
+var _busy_label: Control
 
 
 func setup(ctl_: EditorController) -> void:
@@ -64,14 +64,14 @@ func _rebuild() -> void:
 	var box: VBoxContainer = VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
 	add_child(box)
-	box.add_child(JobUi.label("🧰 " + str(job["title"]), 28, ACCENT, 300))
+	box.add_child(Icons.row("toolbox", 28, ACCENT, JobUi.label(str(job["title"]), 28, ACCENT, 260)))
 	_price = JobUi.label("", 22, COL_OK, 300)
 	box.add_child(_price)
 	_check_button = _button(tr("Zkontrolovat"), func() -> void: check_requested.emit())
 	box.add_child(_check_button)
 	_submit_button = _button(tr("Předat zakázku"), func() -> void: submit_requested.emit())
 	box.add_child(_submit_button)
-	_busy_label = JobUi.label("⏳ " + tr("Kontroluji…"), 24, ACCENT, 300)
+	_busy_label = Icons.row("hourglass", 24, ACCENT, JobUi.label(tr("Kontroluji…"), 24, ACCENT, 260))
 	_busy_label.visible = false
 	box.add_child(_busy_label)
 	_scroll = ScrollContainer.new()

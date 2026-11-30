@@ -33,11 +33,12 @@ func _init() -> void:
 	var header: HBoxContainer = HBoxContainer.new()
 	box.add_child(header)
 	var title: Label = Label.new()
-	title.text = "🧰  " + tr("Zakázky")
+	title.text = tr("Zakázky")
 	title.add_theme_font_size_override("font_size", 56)
 	title.add_theme_color_override("font_color", ACCENT)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
+	var title_row: HBoxContainer = Icons.row("toolbox", 56, ACCENT, title, 18)
+	title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title_row)
 	_earned = Label.new()
 	_earned.add_theme_font_size_override("font_size", 34)
 	_earned.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -56,14 +57,16 @@ func _init() -> void:
 	bottom.add_theme_constant_override("separation", 24)
 	box.add_child(bottom)
 	var back: Button = Button.new()
-	back.text = "←  " + tr("Zpět")
+	back.text = tr("Zpět")
+	Icons.set_button(back, "arrow_left", 30)
 	back.custom_minimum_size = Vector2(280, BUTTON_H)
 	back.add_theme_font_size_override("font_size", 30)
 	back.focus_mode = Control.FOCUS_NONE
 	back.pressed.connect(func() -> void: back_requested.emit())
 	bottom.add_child(back)
 	_free = Button.new()
-	_free.text = tr("↩  Moje volná stavba")
+	_free.text = tr("Moje volná stavba")
+	Icons.set_button(_free, "return", 30)
 	_free.tooltip_text = tr("Vrátí stavbu, kterou jsi měl rozdělanou před první zakázkou.")
 	_free.custom_minimum_size = Vector2(420, BUTTON_H)
 	_free.add_theme_font_size_override("font_size", 30)
@@ -105,24 +108,27 @@ func _card(id: String, progress: JobProgress) -> Control:
 
 	box.add_child(JobUi.label(str(job["title"]), 30, Color.WHITE))
 	box.add_child(JobUi.label(str(job["customer"]), 22, COL_MUTED))
-	box.add_child(JobUi.label(tr("Obtížnost: %s") % JobUi.star_text(int(job["difficulty"])), 22, COL_MUTED))
-	var best: Label = JobUi.label(tr("Nejlepší: %s") % JobUi.star_text(stars) if stars > 0 else tr("Zatím nesplněno"),
-			26, ACCENT if stars > 0 else COL_MUTED)
-	box.add_child(best)
+	box.add_child(JobUi.stars_line(tr("Obtížnost:"), int(job["difficulty"]), 22, COL_MUTED))
+	if stars > 0:
+		box.add_child(JobUi.stars_line(tr("Nejlepší:"), stars, 26, ACCENT))
+	else:
+		box.add_child(JobUi.label(tr("Zatím nesplněno"), 26, COL_MUTED))
 	box.add_child(JobUi.label(tr("Rozpočet %s Kč  ·  Odměna %s Kč") % [JobUi.money(float(job["budget"])), JobUi.money(float(job["reward"]))], 22, COL_MUTED))
 	var spacer: Control = Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(spacer)
 	if open_job:
 		var go: Button = Button.new()
-		go.text = tr("Přijmout zakázku  ▶") if stars == 0 else tr("Zkusit znovu  ▶")
+		go.text = tr("Přijmout zakázku") if stars == 0 else tr("Zkusit znovu")
+		Icons.set_button(go, "play", 24, true)
 		go.custom_minimum_size = Vector2(0, BUTTON_H)
 		go.add_theme_font_size_override("font_size", 28)
 		go.focus_mode = Control.FOCUS_NONE
 		go.pressed.connect(func() -> void: job_chosen.emit(id))
 		box.add_child(go)
 	else:
-		box.add_child(JobUi.label("🔒 " + tr("Nejdřív splň předchozí zakázku"), 22, Color(0.55, 0.57, 0.62)))
+		var locked_col: Color = Color(0.55, 0.57, 0.62)
+		box.add_child(Icons.row("lock", 22, locked_col, JobUi.label(tr("Nejdřív splň předchozí zakázku"), 22, locked_col)))
 		card.modulate = Color(1, 1, 1, 0.6)
 	return card
 

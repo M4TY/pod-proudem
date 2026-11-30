@@ -54,7 +54,13 @@ func show_result(res: Dictionary, submitted: bool, has_next: bool = true) -> voi
 		heading = tr("Zakázka splněna") if passed else tr("Ještě to není ono")
 	_box.add_child(JobUi.label(heading, 34, (COL_OK if passed else COL_BAD) if submitted else Color.WHITE))
 	if submitted and passed:
-		_box.add_child(JobUi.label("%s     %s" % [JobUi.star_text(int(res["stars"])), tr("Vyděláno: %s Kč") % JobUi.money(float(res["earned"]))], 32, ACCENT))
+		var won: HBoxContainer = Icons.stars(int(res["stars"]), 34, ACCENT)
+		won.add_theme_constant_override("separation", 4)
+		var gap: Control = Control.new()
+		gap.custom_minimum_size = Vector2(24, 0)
+		won.add_child(gap)
+		won.add_child(JobUi.label(tr("Vyděláno: %s Kč") % JobUi.money(float(res["earned"])), 32, ACCENT))
+		_box.add_child(won)
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 0)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -74,7 +80,9 @@ func show_result(res: Dictionary, submitted: bool, has_next: bool = true) -> voi
 	_box.add_child(row)
 	row.add_child(_button(tr("Zpět k práci"), func() -> void: back_requested.emit()))
 	if submitted and passed and has_next:
-		row.add_child(_button(tr("Další zakázka  ▶"), func() -> void: next_requested.emit()))
+		var next_b: Button = _button(tr("Další zakázka"), func() -> void: next_requested.emit())
+		Icons.set_button(next_b, "play", 24, true)
+		row.add_child(next_b)
 	visible = true
 
 
@@ -90,8 +98,8 @@ func _item_row(item: Dictionary) -> Control:
 	var ok: bool = bool(item["ok"])
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
-	var mark: Label = JobUi.label("✓" if ok else "✗", 30, COL_OK if ok else COL_BAD)
-	mark.custom_minimum_size = Vector2(36, 0)
+	var mark: TextureRect = Icons.rect("check" if ok else "cross", 30, COL_OK if ok else COL_BAD)
+	mark.custom_minimum_size = Vector2(36, 30)
 	mark.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	row.add_child(mark)
 	var col: VBoxContainer = VBoxContainer.new()

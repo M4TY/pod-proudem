@@ -8,6 +8,7 @@ signal menu_requested
 signal mute_requested
 
 const BUTTON_HEIGHT: int = 48
+const ICON_SIZE: int = 22
 
 var ctl: EditorController
 var _undo_button: Button
@@ -19,7 +20,7 @@ var _mute_button: Button
 func setup(ctl_: EditorController) -> void:
 	ctl = ctl_
 	add_theme_constant_override("separation", 4)
-	_action(tr("☰ Menu"), func() -> void: menu_requested.emit())
+	_action(tr("Menu"), func() -> void: menu_requested.emit(), "menu")
 	var gap0: Control = Control.new()
 	gap0.custom_minimum_size = Vector2(16, 0)
 	add_child(gap0)
@@ -29,12 +30,12 @@ func setup(ctl_: EditorController) -> void:
 	var gap: Control = Control.new()
 	gap.custom_minimum_size = Vector2(16, 0)
 	add_child(gap)
-	_undo_button = _action(tr("↶ Zpět"), func() -> void: ctl.undo())
-	_redo_button = _action(tr("↷ Znovu"), func() -> void: ctl.redo())
+	_undo_button = _action(tr("Zpět"), func() -> void: ctl.undo(), "undo")
+	_redo_button = _action(tr("Znovu"), func() -> void: ctl.redo(), "redo")
 	var gap2: Control = Control.new()
 	gap2.custom_minimum_size = Vector2(16, 0)
 	add_child(gap2)
-	_plan_button = _action(tr("✏ Půdorys"), func() -> void: ctl.set_plan_mode(not ctl.plan_mode))
+	_plan_button = _action(tr("Půdorys"), func() -> void: ctl.set_plan_mode(not ctl.plan_mode), "pencil")
 	_plan_button.toggle_mode = true
 	var on_style: StyleBoxFlat = StyleBoxFlat.new()
 	on_style.bg_color = Color(0.13, 0.42, 0.85)
@@ -44,15 +45,17 @@ func setup(ctl_: EditorController) -> void:
 	var gap3: Control = Control.new()
 	gap3.custom_minimum_size = Vector2(16, 0)
 	add_child(gap3)
-	_mute_button = _action("🔊", func() -> void: mute_requested.emit())
+	_mute_button = _action("", func() -> void: mute_requested.emit(), "volume")
 	_mute_button.custom_minimum_size = Vector2(64, BUTTON_HEIGHT)
 	_undo_button.tooltip_text = tr("⌘Z")
 	_redo_button.tooltip_text = tr("⌘⇧Z")
 
 
-func _action(text: String, on_press: Callable) -> Button:
+func _action(text: String, on_press: Callable, icon: String = "") -> Button:
 	var b: Button = Button.new()
-	b.text = " " + text + " "  # a little room around the text
+	b.text = " " + text + " " if not text.is_empty() else ""  # a little room around the text
+	if not icon.is_empty():
+		Icons.set_button(b, icon, ICON_SIZE)
 	b.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)  # as wide as the text: the bar must fit a laptop screen
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(on_press)
@@ -61,7 +64,7 @@ func _action(text: String, on_press: Callable) -> Button:
 
 
 func refresh(muted: bool = false) -> void:
-	_mute_button.text = "🔇" if muted else "🔊"
+	Icons.set_button(_mute_button, "volume_off" if muted else "volume", ICON_SIZE)
 	_mute_button.tooltip_text = tr("Zapnout zvuk") if muted else tr("Vypnout zvuk")
 	_undo_button.disabled = not ctl.can_undo()
 	_redo_button.disabled = not ctl.can_redo()

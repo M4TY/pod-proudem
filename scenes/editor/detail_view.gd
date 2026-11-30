@@ -126,7 +126,8 @@ func setup(ctl_: EditorController) -> void:
 	header.add_theme_constant_override("separation", 16)
 	col.add_child(header)
 	var back: Button = Button.new()
-	back.text = tr("← Zpět (Esc)")
+	back.text = tr("Zpět (Esc)")
+	Icons.set_button(back, "arrow_left", 22)
 	back.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)
 	back.focus_mode = Control.FOCUS_NONE
 	back.pressed.connect(func() -> void: ctl.close_detail())
@@ -409,8 +410,9 @@ func _build_menu(d: PlacedDevice) -> void:
 	_typical_button = null
 	_menu_cover = d.id == Installation.PANEL_ID and d.cover
 	if d.id == Installation.PANEL_ID:
-		var cover_b: Button = _menu_button(tr("🔓  Sundat kryt") if d.cover else tr("🔒  Nasadit kryt"),
+		var cover_b: Button = _menu_button(tr("Sundat kryt") if d.cover else tr("Nasadit kryt"),
 			func() -> void: dc.set_cover(not ctl.inst.panel_cover()))
+		Icons.set_button(cover_b, "unlock" if d.cover else "lock", 22)
 		cover_b.alignment = HORIZONTAL_ALIGNMENT_CENTER
 		if d.cover:
 			_menu_help(tr("Pod krytem jsou vidět jen páčky a lišta se štítky. Klikni na štítek a napiš, co jistič jistí. Žluté T na chrániči ho otestuje. Zapojovat a měřit jde až po sundání krytu."))

@@ -6,9 +6,15 @@ const COL_MUTED: Color = Color(0.68, 0.7, 0.74)
 const COL_OK: Color = Color(0.45, 0.9, 0.5)
 
 
-static func star_text(filled: int) -> String:
-	var n: int = clampi(filled, 0, 3)
-	return "★".repeat(n) + "☆".repeat(3 - n)
+## "Obtížnost:" followed by three star icons, filled of them solid.
+static func stars_line(text: String, filled: int, size_: int, color: Color) -> HBoxContainer:
+	var h: HBoxContainer = HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	var l: Label = label(text, size_, color)
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF  # in a row a wrapping label shrinks to one letter wide
+	h.add_child(l)
+	h.add_child(Icons.stars(filled, size_, color))
+	return h
 
 
 static func money(v: float) -> String:

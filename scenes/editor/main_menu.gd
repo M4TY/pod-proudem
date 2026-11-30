@@ -1,5 +1,5 @@
 extends Control
-## Main menu: full-window title screen over the editor. Shown at start and from "☰ Menu".
+## Main menu: full-window title screen over the editor. Shown at start and from "Menu".
 ## Pure UI: it only emits what the player picked; the editor screen acts on it.
 
 signal continue_requested
@@ -10,6 +10,7 @@ signal quit_requested
 
 const BUTTON_SIZE: Vector2 = Vector2(560, 84)
 const BUTTON_FONT_SIZE: int = 32
+const ICON_SIZE: int = 32
 const TITLE_FONT_SIZE: int = 96
 const SUBTITLE_FONT_SIZE: int = 30
 const NOTE_FONT_SIZE: int = 22
@@ -35,11 +36,13 @@ func _init() -> void:
 	centre.add_child(box)
 
 	var title: Label = Label.new()
-	title.text = "⚡ ElektroGame"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.text = "ElektroGame"
 	title.add_theme_font_size_override("font_size", TITLE_FONT_SIZE)
 	title.add_theme_color_override("font_color", ACCENT)
-	box.add_child(title)
+	var title_row: HBoxContainer = Icons.row("bolt", TITLE_FONT_SIZE, ACCENT, title, 12)
+	title_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	title.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(title_row)
 	var subtitle: Label = Label.new()
 	subtitle.text = tr("Simulátor domácí elektroinstalace")
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -50,11 +53,11 @@ func _init() -> void:
 	gap.custom_minimum_size = Vector2(0, 28)
 	box.add_child(gap)
 
-	_continue_button = _button(box, tr("▶  Pokračovat"), continue_requested, true)
-	_button(box, tr("+  Nová stavba"), new_requested)
-	_button(box, tr("🧰  Zakázky"), jobs_requested)
-	_button(box, tr("📂  Otevřít…"), open_requested)
-	_button(box, tr("⏻  Konec"), quit_requested)
+	_continue_button = _button(box, tr("Pokračovat"), continue_requested, true, "play")
+	_button(box, tr("Nová stavba"), new_requested, false, "plus")
+	_button(box, tr("Zakázky"), jobs_requested, false, "toolbox")
+	_button(box, tr("Otevřít…"), open_requested, false, "folder")
+	_button(box, tr("Konec"), quit_requested, false, "power")
 
 	_note = Label.new()
 	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -78,9 +81,11 @@ func can_continue() -> bool:
 	return _continue_button.visible
 
 
-func _button(box: VBoxContainer, text: String, sig: Signal, primary: bool = false) -> Button:
+func _button(box: VBoxContainer, text: String, sig: Signal, primary: bool = false, icon: String = "") -> Button:
 	var b: Button = Button.new()
 	b.text = text
+	if not icon.is_empty():
+		Icons.set_button(b, icon, ICON_SIZE)
 	b.custom_minimum_size = BUTTON_SIZE
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	b.add_theme_font_size_override("font_size", BUTTON_FONT_SIZE)
