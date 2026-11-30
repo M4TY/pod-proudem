@@ -851,6 +851,22 @@ func toggle_din(din_id: String) -> void:
 		sound("switch")
 
 
+## Main breaker before the meter (outside the panel): switching it off kills the supply terminals.
+func toggle_supply() -> void:
+	_sync()
+	var fuse: SwitchElement = sim.circuit.get_element(CircuitBuilder.SUPPLY_FUSE) as SwitchElement
+	if fuse == null:
+		return
+	fuse.toggle()
+	sim.mark_dirty()
+	sound("switch")
+
+
+func supply_on() -> bool:
+	var fuse: SwitchElement = sim.circuit.get_element(CircuitBuilder.SUPPLY_FUSE) as SwitchElement
+	return fuse == null or fuse.state[0]
+
+
 # ---- state for drawing ----
 
 func cable_state(cable_id: String) -> int:

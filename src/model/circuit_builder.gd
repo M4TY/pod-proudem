@@ -4,6 +4,7 @@ extends RefCounted
 
 const FAULT_ELEMENT_SUFFIX: String = ".fault"
 const APPLIANCE_ELEMENT_SUFFIX: String = ".appliance"
+const SUPPLY_FUSE: String = "panel.fuse"  # main breaker before the meter, between the grid and supply.L
 
 
 static func build(inst: Installation) -> Circuit:
@@ -55,7 +56,12 @@ static func _add_switch(c: Circuit, d: PlacedDevice, kind: SwitchElement.Kind) -
 static func _add_panel(c: Circuit, d: PlacedDevice) -> void:
 	var grid: GridSource = GridSource.new("panel.grid")
 	c.add(grid)
-	c.connect_terminals("panel.grid.L", "panel/supply.L")
+	# main breaker before the meter (in the meter box outside): the only way to kill the supply terminals
+	var fuse: SwitchElement = SwitchElement.new(SUPPLY_FUSE, SwitchElement.Kind.SINGLE_1)
+	fuse.toggle()  # closed
+	c.add(fuse)
+	c.connect_terminals("panel.grid.L", fuse.terminal("L"))
+	c.connect_terminals(fuse.terminal("1"), "panel/supply.L")
 	c.connect_terminals("panel.grid.PEN", "panel/supply.PEN")
 	c.add(Resistor.new("panel.electrode", d.id + "/bar.PE", SimConstants.LOCAL_EARTH, SimConstants.EARTH_ELECTRODE_R))
 	for dn: Dictionary in d.din:
@@ -117,6 +123,8 @@ static func display_name(inst: Installation, sim_id: String) -> String:
 				"main_switch":
 					if sim_id == did + ".l" or sim_id == did + ".n":
 						return _tr("Hlavní vypínač")
+	if sim_id == SUPPLY_FUSE:
+		return _tr("Hlavní jistič před elektroměrem")
 	if inst.wires.has(sim_id):
 		var w: Wire = inst.wires[sim_id]
 		if w.cable_id.is_empty():

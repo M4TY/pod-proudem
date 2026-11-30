@@ -894,6 +894,9 @@ func _on_canvas_input(event: InputEvent) -> void:
 func _click(pos: Vector2) -> void:
 	var hit: Dictionary = _hit(pos)
 	match str(hit.get("kind", "")):
+		"supply_lever":
+			ctl.toggle_supply()
+			return
 		"test":
 			dc.press_test(hit["id"])
 			return
@@ -937,6 +940,8 @@ func _click(pos: Vector2) -> void:
 
 
 func _hit(pos: Vector2) -> Dictionary:
+	if _is_panel() and _supply_fuse_rects()[1].grow(10.0).has_point(pos):
+		return {"kind": "supply_lever"}
 	for id: String in _tests:
 		if (_tests[id] as Rect2).grow(4.0).has_point(pos):
 			return {"kind": "test", "id": id}
@@ -1088,11 +1093,31 @@ func _draw_meter() -> void:
 	if _meter_impulses >= 0 and imp > _meter_impulses:
 		_meter_flash_ms = now
 	_meter_impulses = imp
+	var font: Font = _canvas.get_theme_default_font()
+	MeterDrawing.draw(_canvas, _meter_rect(), font, ctl.meter_kwh, ctl.meter_power(),
+		ctl.meter_cost(), now - _meter_flash_ms < MeterDrawing.LED_ON_MS)
+	# main breaker before the meter: it sits in the meter box outside, so cover and mode never block it
+	var fr: Array[Rect2] = _supply_fuse_rects()
+	var hot: bool = hover_enabled and str(_hit(_mouse).get("kind", "")) == "supply_lever"
+	PanelDrawing.centered_text(_canvas, font, tr("před elektroměrem"), Vector2(fr[0].get_center().x, fr[0].position.y - 10.0),
+		13, COL_MUTED_INK)
+	PanelDrawing.draw_module(_canvas, font, fr[0], fr[1], Rect2(), "main_switch", tr("Hl. jistič"), "",
+		ctl.supply_on(), hot, false, 10.0)
+
+
+func _meter_rect() -> Rect2:
 	var area: Vector2 = _plan_area()
 	var w: float = clampf(area.x * 0.12 - 24.0, 120.0, MeterDrawing.WIDTH)
-	var r: Rect2 = Rect2(14.0, area.y * 0.22 + 46.0, w, MeterDrawing.height())
-	MeterDrawing.draw(_canvas, r, _canvas.get_theme_default_font(), ctl.meter_kwh, ctl.meter_power(),
-		ctl.meter_cost(), now - _meter_flash_ms < MeterDrawing.LED_ON_MS)
+	return Rect2(14.0, area.y * 0.22 + 46.0, w, MeterDrawing.height())
+
+
+## [module, lever] of the main breaker before the meter, under the meter.
+func _supply_fuse_rects() -> Array[Rect2]:
+	var m: Rect2 = _meter_rect()
+	var w: float = minf(m.size.x, 110.0)
+	var r: Rect2 = Rect2(m.get_center().x - w / 2.0, m.end.y + 30.0, w, 140.0)
+	var lever: Rect2 = Rect2(r.get_center() - Vector2(15.0, 22.0), Vector2(30.0, 60.0))
+	return [r, lever]
 
 
 func _draw_rail() -> void:
@@ -1440,6 +1465,8 @@ func _draw_tooltip(hov: Dictionary) -> void:
 				text = "%s  ·  %s" % [text, _earth_text(hov["id"])]
 		"lever":
 			text = tr("Klik = zapnout / vypnout")
+		"supply_lever":
+			text = tr("Hlavní jistič před elektroměrem: vypne i svorky přívodu. Klik = zapnout / vypnout")
 		"remove":
 			text = tr("Odebrat přístroj")
 		"remove_wago":

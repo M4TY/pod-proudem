@@ -96,6 +96,10 @@ func _ready() -> void:
 				if str(ctl.inst.connections[end]).ends_with("/N_out") and end.begins_with("j"):
 					ctl.inst.disconnect_wire(end)
 			_refresh()
+		elif shot_name == "supply_off":  # panel detail with the main breaker before the meter off
+			_build_detail_panel()
+			ctl.toggle_supply()
+			_demo_ticks()
 		elif shot_name == "detail_panel":
 			_build_detail_panel()
 		elif shot_name == "editor_acceptance":
