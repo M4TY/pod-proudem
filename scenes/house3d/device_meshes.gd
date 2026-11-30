@@ -36,7 +36,7 @@ static func make(type_id: String, id: String) -> Node3D:
 			var box: MeshInstance3D = _mesh(cyl, COL_BOX)
 			box.rotation.x = PI / 2.0  # cylinder axis across the wall
 			root.add_child(box)
-		"panel":
+		"panel", "subpanel":
 			root.add_child(_mesh(_box(s), COL_PANEL))
 			var door: MeshInstance3D = _mesh(_box(Vector3(s.x - 0.06, s.y - 0.06, s.z + 0.01)), COL_PANEL_DOOR)
 			root.add_child(door)

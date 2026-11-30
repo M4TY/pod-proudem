@@ -21,6 +21,7 @@ const PANEL_POSITIONS: Dictionary = {
 	FloorPlan.PLAN_FLAT: Vector2(0.0, 2.8),
 	FloorPlan.PLAN_EMPTY: Vector2(-1.0, -1.0),
 	FloorPlan.PLAN_GARAGE: Vector2(3.0, 1.5),
+	FloorPlan.PLAN_CABIN: Vector2(3.0, 1.5),
 }
 
 

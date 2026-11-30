@@ -56,6 +56,7 @@ const MAP_CHOICES: Array = [
 	["Kuchyň + chodba", FloorPlan.PLAN_KITCHEN],
 	["Byt 2+kk", FloorPlan.PLAN_FLAT],
 	["Garáž s dílnou", FloorPlan.PLAN_GARAGE],
+	["Chata na konci zahrady", FloorPlan.PLAN_CABIN],
 	["Prázdný pozemek — namaluj si byt", FloorPlan.PLAN_EMPTY],
 ]
 

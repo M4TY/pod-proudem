@@ -137,6 +137,15 @@ static func conductor_of(ctl: EditorController, point: String) -> String:
 		return "l"
 	if point == BAR_N or _search(local, BAR_N, point, false, [BAR_PE])["found"]:
 		return "n"
+	# a sub-panel's N bar (behind its own RCD) counts too, never over a PE bar
+	var pe_bars: Array[String] = []
+	for id: String in ctl.inst.devices:
+		if Catalog.has_din_rail((ctl.inst.devices[id] as PlacedDevice).type_id):
+			pe_bars.append(id + "/bar.PE")
+	for id: String in ctl.inst.devices:
+		if id != Installation.PANEL_ID and Catalog.has_din_rail((ctl.inst.devices[id] as PlacedDevice).type_id):
+			if point == id + "/bar.N" or _search(local, id + "/bar.N", point, false, pe_bars)["found"]:
+				return "n"
 	return ""
 
 

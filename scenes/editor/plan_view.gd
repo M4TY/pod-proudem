@@ -758,9 +758,10 @@ static func draw_marker(ci: CanvasItem, type_id: String, c: Vector2, r: float, l
 			ci.draw_rect(Rect2(c - Vector2(h, h), Vector2(h, h) * 2.0), fill)
 			ci.draw_rect(Rect2(c - Vector2(h, h), Vector2(h, h) * 2.0), ink, false, lw)
 			ci.draw_circle(c, r * 0.18, ink)
-		"panel":
+		"panel", "subpanel":
 			var along: Vector2 = wall_dir.normalized()
-			var size_v: Vector2 = Vector2(absf(along.x), absf(along.y)) * r * 2.6 + Vector2(absf(along.y), absf(along.x)) * r * 1.3
+			var k_sz: float = 1.0 if type_id == "panel" else 0.75  # a sub-panel is a smaller box
+			var size_v: Vector2 = (Vector2(absf(along.x), absf(along.y)) * r * 2.6 + Vector2(absf(along.y), absf(along.x)) * r * 1.3) * k_sz
 			var rect: Rect2 = Rect2(c - size_v / 2.0, size_v)
 			ci.draw_rect(rect, Color(0.32, 0.35, 0.4, alpha))
 			ci.draw_rect(rect, ink, false, lw)
@@ -836,6 +837,8 @@ static func label_for(inst: Installation, d: PlacedDevice) -> String:
 			letter = "B"
 		"button":
 			letter = "T"
+		"subpanel":
+			letter = "RP"
 		"light":
 			letter = "S"
 		"junction_box":

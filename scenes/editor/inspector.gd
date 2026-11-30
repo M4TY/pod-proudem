@@ -128,7 +128,7 @@ func _build_device(d: PlacedDevice) -> void:
 				_hint(tr("Klikni Rukou na zásuvku = zapnout / vypnout spotřebič."))
 		"junction_box":
 			_label(tr("Svorek WAGO: %d") % d.wagos.size())
-		"panel":
+		"panel", "subpanel":
 			_build_panel(d)
 	if d.type_id == "switch_5":
 		for gang: int in 2:
@@ -163,7 +163,7 @@ func _build_device(d: PlacedDevice) -> void:
 		else:
 			_label(tr("Okruh: %s") % CircuitBuilder.display_name(ctl.inst, feeders[0]))
 			_circuit_button(feeders[0])
-	if d.type_id in ["junction_box", "socket", "socket_outdoor", "boiler", "button", "light", "panel"] or d.type_id.begins_with("switch"):
+	if d.type_id in ["junction_box", "socket", "socket_outdoor", "boiler", "button", "light", "panel", "subpanel"] or d.type_id.begins_with("switch"):
 		var b: Button = _button(tr("Otevřít detail"))
 		b.pressed.connect(func() -> void: ctl.open_detail(id))
 		_hint(tr("(nebo dvojklik na prvek)"))
@@ -238,7 +238,8 @@ func _appliance_picker(d: PlacedDevice) -> void:
 
 
 func _build_panel(d: PlacedDevice) -> void:
-	_live_label(func(l: Label) -> void: l.text = ctl.meter_text())
+	if d.id == Installation.PANEL_ID:  # the meter sits at the main panel
+		_live_label(func(l: Label) -> void: l.text = ctl.meter_text())
 	if d.din.is_empty():
 		_hint(tr("Rozvodnice je zatím prázdná. Přístroje se vkládají v detailu."))
 		return

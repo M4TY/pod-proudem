@@ -6,7 +6,7 @@ extends RefCounted
 const CHAPTERS: Array[Dictionary] = [
 	{"id": "ch1", "title": "Kapitola 1 · Začátky",
 			"jobs": ["hall_light", "kitchen_sockets", "fix_tripping", "staircase", "fix_pe", "flat"]},
-	{"id": "ch2", "title": "Kapitola 2 · Garáž a chata", "jobs": ["garage_outdoor", "workshop", "boiler_spd", "garage_timer", "workshop_impulse", "boiler_nt"]},
+	{"id": "ch2", "title": "Kapitola 2 · Garáž a chata", "jobs": ["garage_outdoor", "workshop", "boiler_spd", "garage_timer", "workshop_impulse", "boiler_nt", "cabin"]},
 ]
 
 
@@ -70,6 +70,15 @@ static func job(id: String) -> Dictionary:
 					_t("V dílně chci rozsvěcet a zhasínat ze tří míst — u dveří z garáže, u ponku a u zadní stěny. Kamarád radil impulzní relé místo křížových vypínačů. A to světlo, co tam teď visí, prý nemá zapojený ochranný vodič."),
 					FloorPlan.PLAN_GARAGE, 7000.0, 4200.0, 3,
 					[{"kind": "light_buttons", "room": workshop, "buttons": 3, "relay": "impulse_relay"}])
+		"cabin":
+			var pokoj: String = _t("Pokoj")
+			var kuchynka: String = _t("Kuchyňka")
+			return _make(id, _t("Chata s vlastním rozvaděčem"), _t("Rodina Králova"),
+					_t("Na konci zahrady máme chatu. Švagr už tam pověsil podružný rozvaděč a natáhl k němu kabel, dál nic. Chceme v pokoji světlo s vypínačem a dvě zásuvky, v kuchyňce dvě zásuvky na konvici a přímotop. Všechno ať jde z toho rozvaděče v chatě, ať se dá vypnout na místě. Švagrovi ale moc nevěřím."),
+					FloorPlan.PLAN_CABIN, 14000.0, 8000.0, 3,
+					[_light(pokoj, 1), _sockets(pokoj, 2), _sockets(kuchynka, 2),
+							{"kind": "loads_run", "room": kuchynka, "appliances": ["kettle", "heater"], "seconds": 300.0, "max_drop": 4.0},
+							{"kind": "fed_from_subpanel", "rooms": [pokoj, kuchynka]}])
 		"boiler_nt":
 			return _make(id, _t("Bojler na nízký tarif"), _t("Paní Veselá"),
 					_t("Elektrárna nám dala levnější noční proud, ale bojler topí pořád, i ve dne za drahý. Ať topí jen v nízkém tarifu — přes stykač a přijímač HDO. A revizák ho prý nepustí, protože nemá ochranný vodič."),
@@ -152,6 +161,8 @@ static func requirement_text(req: Dictionary) -> String:
 			return _t("Svodič přepětí za hlavním vypínačem, PE na liště PE")
 		"boiler_low_tariff":
 			return _t("Bojler spínaný stykačem jen v nízkém tarifu (HDO)")
+		"fed_from_subpanel":
+			return _t("Vše v chatě napájené z podružné rozvodnice")
 		"light_buttons":
 			if str(req["relay"]) == "stair_timer":
 				return _t("Světlo v místnosti %s z %d tlačítek přes schodišťový automat") % [room, int(req["buttons"])]
@@ -186,6 +197,10 @@ static func start(id: String) -> Installation:
 			var g4: GarageBuilder = GarageBuilder.new()
 			g4.switched_light(GarageBuilder.LIGHT, GarageBuilder.SWITCH, g4.extra_breaker("breaker_b20"), true)
 			return g4.done()
+		"cabin":
+			var g7: GarageBuilder = GarageBuilder.new(FloorPlan.PLAN_CABIN)
+			g7.subpanel_fed(false)
+			return g7.done()
 		"boiler_nt":
 			var g6: GarageBuilder = GarageBuilder.new()
 			g6.boiler_on_b16(false)

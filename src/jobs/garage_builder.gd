@@ -15,8 +15,8 @@ var ctl: EditorController
 var b: AcceptanceBuilder
 
 
-func _init() -> void:
-	ctl = EditorController.new(Installation.new_default(FloorPlan.PLAN_GARAGE))
+func _init(plan_id: String = FloorPlan.PLAN_GARAGE) -> void:
+	ctl = EditorController.new(Installation.new_default(plan_id))
 	b = AcceptanceBuilder.new(ctl)
 	b.insert_typical_panel()
 	b.main_switch(false)
@@ -42,6 +42,27 @@ func garage_light_switching_n() -> Dictionary:
 	b.wire_cores(sw, drop, "a", {"L": wl, "N": sw + "/1", "PE": wpe})
 	b.wire_cores(light, drop, "b", {"L": light + "/L", "N": light + "/N", "PE": light + "/PE"})
 	return {"light": light, "switch": sw, "feed": feed, "drop": drop}
+
+
+const SUBPANEL: Vector2 = Vector2(28.0, 1.0)  # cabin: Pokoj west wall
+const GARDEN: Array[Vector2] = [Vector2(15.0, 1.5)]  # cabin map: cable route through the garden
+
+
+## Cabin map: a sub-panel with a main switch, fed from a new B32 in the main panel by 3×6. pe false
+## leaves the feed's PE core loose at the sub-panel (the fault of the cabin job). Returns
+## {"subpanel", "main_switch"}.
+func subpanel_fed(pe: bool) -> Dictionary:
+	var sp: String = b.place("subpanel", SUBPANEL)
+	var hv: String = ctl.inst.add_din("main_switch", sp)
+	var b32: String = extra_breaker("breaker_b32")
+	var feed: String = b.cable("cyky_3x6", Installation.PANEL_ID, sp, GARDEN)
+	var p: String = Installation.PANEL_ID
+	b.wire_cores(p, feed, "a", {"L": p + "/" + b32 + "/out", "N": p + "/bar.N", "PE": p + "/bar.PE"})
+	var at: Dictionary = {"L": sp + "/" + hv + "/L_in", "N": sp + "/bar.N"}
+	if pe:
+		at["PE"] = sp + "/bar.PE"
+	b.wire_cores(sp, feed, "b", at)
+	return {"subpanel": sp, "main_switch": hv}
 
 
 ## A breaker of `type` fed from the B16 input (same RCD). Returns its DIN id.

@@ -229,7 +229,7 @@ func click(screen_pos: Vector2) -> void:
 		return
 	var id: String = hit["device"]
 	var type_id: String = (ctl.inst.devices[id] as PlacedDevice).type_id
-	if type_id == "panel" or type_id == "junction_box":
+	if type_id == "panel" or type_id == "subpanel" or type_id == "junction_box":
 		ctl.open_detail(id)
 	else:
 		ctl.use_device(id, int(hit["index"]))

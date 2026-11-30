@@ -70,6 +70,8 @@ static func device_size(type_id: String) -> Vector3:
 			return Vector3(0.12, 0.12, through)
 		"panel":
 			return Vector3(0.4, 0.5, FloorPlan.WALL_THICKNESS + 0.1)
+		"subpanel":
+			return Vector3(0.3, 0.36, FloorPlan.WALL_THICKNESS + 0.08)
 		"light":
 			return Vector3(0.3, 0.06, 0.3)
 		"boiler":

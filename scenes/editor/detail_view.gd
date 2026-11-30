@@ -427,14 +427,17 @@ func _build_menu(d: PlacedDevice) -> void:
 	if d.id == Installation.PANEL_ID and not d.cover:
 		for fault: String in Diagnostics.panel_faults(ctl):
 			_menu_warning(fault)
-	if d.id == Installation.PANEL_ID:
-		var cover_b: Button = _menu_button(tr("Sundat kryt") if d.cover else tr("Nasadit kryt"),
-			func() -> void: dc.set_cover(not ctl.inst.panel_cover()))
-		Icons.set_button(cover_b, "unlock" if d.cover else "lock", 22)
-		cover_b.alignment = HORIZONTAL_ALIGNMENT_CENTER
-		if d.cover:
-			_menu_help(tr("Pod krytem jsou vidět jen páčky a lišta se štítky. Klikni na štítek a napiš, co jistič jistí. Žluté T na chrániči ho otestuje. Zapojovat a měřit jde až po sundání krytu."))
-			return
+	if Catalog.has_din_rail(d.type_id):
+		if d.id == Installation.PANEL_ID:  # only the main panel has a cover
+			var cover_b: Button = _menu_button(tr("Sundat kryt") if d.cover else tr("Nasadit kryt"),
+				func() -> void: dc.set_cover(not ctl.inst.panel_cover()))
+			Icons.set_button(cover_b, "unlock" if d.cover else "lock", 22)
+			cover_b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+			if d.cover:
+				_menu_help(tr("Pod krytem jsou vidět jen páčky a lišta se štítky. Klikni na štítek a napiš, co jistič jistí. Žluté T na chrániči ho otestuje. Zapojovat a měřit jde až po sundání krytu."))
+				return
+		else:
+			_menu_help(tr("Podružná rozvodnice: přívodní kabel zapoj L na vstup hlavního vypínače (nebo jističe), N na lištu N a PE na lištu PE."))
 		_menu.add_child(HSeparator.new())
 		_menu_label(tr("Přidat přístroj:"))
 		var pair: HBoxContainer = _menu_row()
@@ -472,8 +475,9 @@ func _build_menu(d: PlacedDevice) -> void:
 			for fc: String in ["font_color", "font_hover_color", "font_pressed_color"]:
 				jb.add_theme_color_override(fc, Color.BLACK if dark_text else Color.WHITE)
 			jb.tooltip_text = tr("Propojka ") + String(j[0])
-		_menu.add_child(HSeparator.new())
-		_typical_button = _menu_button(tr("Vložit typickou sestavu"), func() -> void: dc.insert_typical())
+		if d.id == Installation.PANEL_ID:
+			_menu.add_child(HSeparator.new())
+			_typical_button = _menu_button(tr("Vložit typickou sestavu"), func() -> void: dc.insert_typical())
 		_menu_help(tr("Páčka na přístroji = zapnout / vypnout. × = odebrat přístroj. Táhni přístroj = přesunout ho na liště."))
 	elif d.type_id in ["junction_box", "socket", "socket_outdoor", "boiler", "button", "light"] or d.type_id.begins_with("switch"):
 		_menu_label(tr("Přidat svorku:"))
@@ -611,12 +615,18 @@ func _plan_area() -> Vector2:
 	return Vector2(_canvas.size.x, _canvas.size.y - END_BAND)
 
 
+## The main panel or a sub-panel (DIN rail, bars, jumpers).
 func _is_panel() -> bool:
+	return ctl.inst.devices.has(_device) and Catalog.has_din_rail((ctl.inst.devices[_device] as PlacedDevice).type_id)
+
+
+## Only the main panel: meter, supply terminals, main fuse and cover.
+func _is_main() -> bool:
 	return _device == Installation.PANEL_ID
 
 
 func _covered() -> bool:
-	return _is_panel() and ctl.inst.panel_cover()
+	return _is_main() and ctl.inst.panel_cover()
 
 
 func _rail_rect() -> Rect2:
@@ -962,7 +972,7 @@ func _click(pos: Vector2) -> void:
 
 
 func _hit(pos: Vector2) -> Dictionary:
-	if _is_panel() and _supply_fuse_rects()[1].grow(10.0).has_point(pos):
+	if _is_main() and _supply_fuse_rects()[1].grow(10.0).has_point(pos):
 		return {"kind": "supply_lever"}
 	for id: String in _tests:
 		if (_tests[id] as Rect2).grow(4.0).has_point(pos):
@@ -1081,7 +1091,8 @@ func _draw_canvas() -> void:
 	if _is_panel():
 		PanelDrawing.draw_enclosure(c, _box_rect())
 		_draw_rail()
-		_draw_meter()
+		if _is_main():
+			_draw_meter()
 	_draw_links()  # also places the jumper caps, so hover is resolved after it
 	var hov: Dictionary = _hit(_mouse) if hover_enabled else {}
 	if _is_panel():

@@ -175,6 +175,8 @@ static func _requirement(inst: Installation, ctl: EditorController, lights: Dict
 			return _spd_ok(inst)
 		"boiler_low_tariff":
 			return _boiler_low_tariff(inst)
+		"fed_from_subpanel":
+			return _fed_from_subpanel(inst, ctl, req["rooms"])
 		"light_buttons":
 			return _light_buttons(inst, room, int(req["buttons"]), str(req["relay"]))
 		"rcd_sockets", "pe_ok":
@@ -425,6 +427,25 @@ static func _boiler_own_breaker(inst: Installation, ctl: EditorController, ratin
 		if not others:
 			return _item(text, true, "", false)
 	return _item(text, false, _t("Bojler musí mít vlastní jistič %d A, na kterém nic jiného není.") % int(rating), false)
+
+
+## Every light and socket in the rooms hangs only on breakers inside a sub-panel.
+static func _fed_from_subpanel(inst: Installation, ctl: EditorController, rooms: Array) -> Dictionary:
+	var text: String = _t("Světla a zásuvky v místnostech %s jsou na jističích v podružné rozvodnici") % _t(", ").join(PackedStringArray(rooms))
+	var devices: Array[String] = []
+	for room: String in rooms:
+		devices.append_array(_devices(inst, "light", room))
+		devices.append_array(_devices(inst, "socket", room))
+	if devices.is_empty():
+		return _item(text, false, _t("V místnostech zatím nejsou žádná světla ani zásuvky."), false)
+	for dev: String in devices:
+		var feeders: Array[String] = Diagnostics.breakers_of(ctl, dev)
+		if feeders.is_empty():
+			return _item(text, false, _t("%s není připojen(a) na žádný jistič.") % _name(inst, dev), false)
+		for din: String in feeders:
+			if inst.din_owner(din) == Installation.PANEL_ID:
+				return _item(text, false, _t("%s vede přímo z hlavní rozvodnice — má jít přes podružnou rozvodnici v chatě.") % _name(inst, dev), false)
+	return _item(text, true, "", false)
 
 
 ## The boiler heats with the HDO signal on low tariff and stays cold on high tariff.

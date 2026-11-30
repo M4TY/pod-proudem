@@ -69,8 +69,13 @@ func setup(ctl_: EditorController) -> void:
 	(_entries[-1]["button"] as Button).tooltip_text = tr("Venkovní zásuvka IP44")
 	_add(xrow, tr("Bojler"), EditorTool.Tool.PLACE, "boiler", "boiler", true)
 	(_entries[-1]["button"] as Button).tooltip_text = tr("Bojler 80 l, 2 kW, připojený napevno")
-	_add(box, tr("Tlačítko"), EditorTool.Tool.PLACE, "button", "button")
+	var trow: HBoxContainer = HBoxContainer.new()
+	trow.add_theme_constant_override("separation", 4)
+	box.add_child(trow)
+	_add(trow, tr("Tlačítko"), EditorTool.Tool.PLACE, "button", "button", true)
 	(_entries[-1]["button"] as Button).tooltip_text = tr("Tlačítko pro schodišťový automat nebo impulzní relé")
+	_add(trow, tr("Rozvaděč"), EditorTool.Tool.PLACE, "subpanel", "subpanel", true)
+	(_entries[-1]["button"] as Button).tooltip_text = tr("Podružná rozvodnice — napájí se kabelem z hlavní")
 	_section(box, tr("Kabely a vodiče"))
 	# cables share rows (two per row) so the whole palette fits without scrolling
 	for pair: Array in CABLE_ROWS:

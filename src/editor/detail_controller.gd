@@ -44,7 +44,7 @@ func _init(ctl_: EditorController, device_id_: String) -> void:
 func layout() -> Dictionary:
 	var din: Array[Dictionary] = []
 	var points: Array[Dictionary] = []
-	if device_id == Installation.PANEL_ID:
+	if Catalog.has_din_rail((ctl.inst.devices[device_id] as PlacedDevice).type_id):
 		_layout_panel(points, din)
 	else:
 		_layout_rows(points)
@@ -110,8 +110,9 @@ func _wago_type(wago_id: String) -> String:
 func _layout_panel(points: Array[Dictionary], din: Array[Dictionary]) -> void:
 	var panel: PlacedDevice = ctl.inst.devices[device_id]
 	var p: String = device_id + "/"
-	points.append(_point(p + "supply.L", tr("Přívod L"), Vector2(0.06, 0.1), "supply", Catalog.TERMINAL_CAPACITY))
-	points.append(_point(p + "supply.PEN", tr("Přívod PEN"), Vector2(0.06, 0.22), "supply", Catalog.TERMINAL_CAPACITY))
+	if device_id == Installation.PANEL_ID:  # a sub-panel is fed by a cable onto its DIN devices and bars
+		points.append(_point(p + "supply.L", tr("Přívod L"), Vector2(0.06, 0.1), "supply", Catalog.TERMINAL_CAPACITY))
+		points.append(_point(p + "supply.PEN", tr("Přívod PEN"), Vector2(0.06, 0.22), "supply", Catalog.TERMINAL_CAPACITY))
 	points.append(_point(p + "bar.N", tr("Lišta N"), Vector2(0.7, 0.68), "bar", -1))
 	points.append(_point(p + "bar.PE", tr("Lišta PE"), Vector2(0.7, 0.78), "bar", -1))
 	for i: int in panel.wagos.size():
@@ -398,7 +399,7 @@ func remove_wago(point_id: String) -> void:
 
 func add_din(type: String) -> void:
 	if _panel_only():
-		_report(ctl.inst.add_din(type) != "", tr("Takový přístroj neexistuje."))
+		_report(ctl.inst.add_din(type, device_id) != "", tr("Takový přístroj neexistuje."))
 
 
 func remove_din(id: String) -> void:
@@ -409,7 +410,7 @@ func remove_din(id: String) -> void:
 
 ## Front cover on/off. Probes and a half-chosen wire end are dropped: they sit under the cover.
 func set_cover(on: bool) -> void:
-	if _panel_only() and ctl.inst.set_panel_cover(on):
+	if _panel_only() and device_id == Installation.PANEL_ID and ctl.inst.set_panel_cover(on):
 		clear_probes()
 		selected_end = ""
 		ctl.message = ""
@@ -441,12 +442,12 @@ func move_din(id: String, index: int) -> void:
 
 func add_jumper(color: Color) -> void:
 	if _panel_only():
-		ctl.inst.add_jumper(color)
+		ctl.inst.add_jumper(color, device_id)
 		ctl.message = ""
 
 
 func insert_typical() -> void:
-	if not _panel_only():
+	if not _panel_only() or device_id != Installation.PANEL_ID:
 		return
 	if not can_insert_typical():
 		ctl.message = tr("Rozvodnice už přístroje má — typickou sestavu lze vložit jen do prázdné.")
@@ -461,7 +462,7 @@ func can_insert_typical() -> bool:
 
 
 func _panel_only() -> bool:
-	if device_id == Installation.PANEL_ID:
+	if ctl.inst.devices.has(device_id) and Catalog.has_din_rail((ctl.inst.devices[device_id] as PlacedDevice).type_id):
 		return true
 	ctl.message = tr("Tohle jde jen v rozvodnici.")
 	return false
