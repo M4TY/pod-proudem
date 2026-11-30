@@ -10,7 +10,8 @@ const COL_KEY := Color(1, 1, 1, 0.45)
 const CABLE_ROWS: Array = [
 	[["3×1,5", "cyky_3x1_5", "cable3"], ["3×2,5", "cyky_3x2_5", "cable3"]],
 	[["3×4", "cyky_3x4", "cable3"], ["3×6", "cyky_3x6", "cable3"]],
-	[["4×1,5", "cyky_4x1_5", "cable4"], ["3×1,5 O", "cyky_o_3x1_5", "cable3o"]],
+	[["3×10", "cyky_3x10", "cable3"], ["4×1,5", "cyky_4x1_5", "cable4"]],
+	[["3×1,5 O", "cyky_o_3x1_5", "cable3o"]],
 ]
 # single CY 1,5 conductors: one small colour swatch each, all in one row
 const WIRE_SWATCHES: Array = [

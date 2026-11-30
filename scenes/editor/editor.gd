@@ -127,6 +127,15 @@ func _ready() -> void:
 			_demo_place("boiler", Vector2(0.0, 1.2))
 			if shot_name == "new_devices3d":
 				set_view_3d(true)
+		elif shot_name == "panel_spd":  # panel detail with a surge protection device wired L, N, PE
+			_build_detail_panel()
+			var spd: String = ctl.inst.add_din("spd")
+			var pp: String = Installation.PANEL_ID + "/"
+			for w: Array in [[Catalog.COLOR_L, "hv1/L_out", "/L_in"], [Catalog.COLOR_N, "hv1/N_out", "/N_in"], [Catalog.COLOR_PE, "bar.PE", "/PE"]]:
+				var j: String = ctl.inst.add_jumper(w[0])
+				ctl.inst.connect_wire(j + "/a", pp + w[1])
+				ctl.inst.connect_wire(j + "/b", pp + spd + w[2])
+			_refresh()
 		elif shot_name == "detail_panel":
 			_build_detail_panel()
 		elif shot_name == "editor_acceptance":

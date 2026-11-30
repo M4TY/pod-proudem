@@ -102,6 +102,11 @@ static func draw_module(c: Control, font: Font, r: Rect2, lever: Rect2, test: Re
 	if not rating_print.is_empty() and r.size.x > 120.0:
 		c.draw_string(font, Vector2(face.position.x + 6.0, lever.get_center().y + 4.0), rating_print,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COL_PRINT)
+	if kind == "spd":  # no lever: a status window, green while the varistors are healthy
+		var win: Rect2 = Rect2(lever.position.x - 6.0, lever.get_center().y - 14.0, lever.size.x + 12.0, 28.0)
+		c.draw_style_box(box(Color(0.25, 0.75, 0.35), Color(0, 0, 0, 0.5), 2, 3), win)
+		centered_text(c, font, "SPD", Vector2(r.get_center().x, lever.end.y + 14.0), 16, COL_PRINT)
+		return
 	# lever slot with I (on, top) and O (off, bottom) marks
 	var slot: Rect2 = Rect2(lever.position + Vector2(6.0, 0.0), Vector2(lever.size.x - 12.0, lever.size.y))
 	c.draw_style_box(box(COL_SLOT, Color(0, 0, 0, 0), 0, 4), slot)

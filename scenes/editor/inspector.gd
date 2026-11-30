@@ -242,6 +242,9 @@ func _build_panel(d: PlacedDevice) -> void:
 	for dn: Dictionary in d.din:
 		var din_id: String = dn["id"]
 		var din_name: String = str(Catalog.din(dn["type"])["name"])
+		if str(Catalog.din(dn["type"]).get("kind", "")) == "spd":  # nothing to switch
+			_muted(din_name)
+			continue
 		var b: Button = _button("")
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.pressed.connect(func() -> void: ctl.toggle_din(din_id))

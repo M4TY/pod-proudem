@@ -443,6 +443,7 @@ func _build_menu(d: PlacedDevice) -> void:
 		_menu_breaker_row(tr("Jistič B:"), "B")
 		_menu_breaker_row(tr("Jistič C:"), "C")
 		_menu_rcbo_row(tr("Chráničojistič:"))
+		_menu_button(tr("Svodič přepětí"), func() -> void: dc.add_din("spd"))
 		# one row of three jumper buttons: the colour is the wire colour (L brown, N blue, PE green-yellow)
 		var jumpers: HBoxContainer = _menu_row()
 		var jl: Label = Label.new()
@@ -778,6 +779,8 @@ func _short(p: Dictionary) -> String:
 	var id: String = p["id"]
 	var parts: PackedStringArray = id.split("/")
 	if parts.size() == 3:
+		if parts[2] == "PE":
+			return "PE"
 		return parts[2].get_slice("_", 0) if parts[2].contains("_") else "L"
 	return p["label"]
 
@@ -787,6 +790,8 @@ func _full_label(p: Dictionary) -> String:
 	var parts: PackedStringArray = id.split("/")
 	if parts.size() == 3:
 		var t: String = parts[2]
+		if t == "PE":
+			return "%s – PE" % str(p["label"]).trim_suffix(" " + t)
 		var side: String = tr("vstup") if t.ends_with("in") else tr("výstup")
 		var conductor: String = t.get_slice("_", 0) if t.contains("_") else "L"
 		return "%s – %s %s" % [str(p["label"]).trim_suffix(" " + t), conductor, side]
