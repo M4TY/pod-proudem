@@ -468,7 +468,7 @@ func _build_menu(d: PlacedDevice) -> void:
 		_menu.add_child(HSeparator.new())
 		_typical_button = _menu_button(tr("Vložit typickou sestavu"), func() -> void: dc.insert_typical())
 		_menu_help(tr("Páčka na přístroji = zapnout / vypnout. × = odebrat přístroj. Táhni přístroj = přesunout ho na liště."))
-	elif d.type_id in ["junction_box", "socket", "light"] or d.type_id.begins_with("switch"):
+	elif d.type_id in ["junction_box", "socket", "socket_outdoor", "boiler", "light"] or d.type_id.begins_with("switch"):
 		_menu_label(tr("Přidat svorku:"))
 		_menu_button(tr("Přidat WAGO 3"), func() -> void: dc.add_wago("wago_3"))
 		_menu_button(tr("Přidat WAGO 5"), func() -> void: dc.add_wago("wago_5"))
@@ -583,7 +583,7 @@ func _ensure_layout() -> void:
 			var names: Array[String] = []
 			for dev: String in Diagnostics.breaker_reach(ctl, dn["id"])["devices"]:
 				var pd: PlacedDevice = ctl.inst.devices.get(dev)
-				if pd != null and pd.type_id in ["socket", "light"]:
+				if pd != null and pd.type_id in ["socket", "socket_outdoor", "boiler", "light"]:
 					names.append(CircuitBuilder.display_name(ctl.inst, dev))
 			_placeholders[dn["id"]] = ", ".join(names)
 	_din_terms.clear()

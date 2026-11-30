@@ -19,7 +19,7 @@ enum Kind { WIRE, LINK, SWITCH, BREAKER, RCD, MAIN }
 static func explain(ctl: EditorController, device_id: String) -> Array[String]:
 	ctl.tick(0.0)
 	var d: PlacedDevice = ctl.inst.devices.get(device_id)
-	if d == null or (d.type_id != "light" and d.type_id != "socket"):
+	if d == null or (d.type_id != "light" and not Catalog.is_socket(d.type_id)):
 		return [_tr("Diagnostika umí jen světla a zásuvky.")] as Array[String]
 	var out: Array[String] = []
 	var st: Dictionary = ctl.device_state(device_id)
@@ -307,7 +307,7 @@ static func _is_load(ctl: EditorController, dev: String) -> bool:
 	var d: PlacedDevice = ctl.inst.devices.get(dev)
 	if d == null:
 		return false
-	return d.type_id == "light" or (d.type_id == "socket" and not d.appliance.is_empty())
+	return d.type_id in ["light", "boiler"] or (Catalog.is_socket(d.type_id) and not d.appliance.is_empty())
 
 
 ## A path found only when switch positions are ignored: names the stair or cross switch whose two
@@ -406,7 +406,7 @@ static func _node_device(inst: Installation, node: String) -> String:
 ## The device is a socket whose plugged-in appliance has an insulation fault (L to its PE).
 static func _faulty_appliance(inst: Installation, device_id: String) -> bool:
 	var d: PlacedDevice = inst.devices.get(device_id)
-	if d == null or d.type_id != "socket" or d.appliance.is_empty():
+	if d == null or not Catalog.is_socket(d.type_id) or d.appliance.is_empty():
 		return false
 	return float(Catalog.appliance(d.appliance).get("fault_r", 0.0)) > 0.0
 

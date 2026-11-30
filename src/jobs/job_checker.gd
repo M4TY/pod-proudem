@@ -72,7 +72,7 @@ static func _fresh(inst: Installation, extra: Dictionary = {}, clear_others: boo
 	var copy: Installation = res["inst"]
 	if clear_others:
 		for id: String in copy.devices:
-			if (copy.devices[id] as PlacedDevice).type_id == "socket":
+			if Catalog.is_socket((copy.devices[id] as PlacedDevice).type_id):
 				copy.set_appliance(id, "")
 	for id: String in extra:
 		copy.set_appliance(id, str(extra[id]))
@@ -105,7 +105,11 @@ static func _devices(inst: Installation, type_id: String, room: String = "") -> 
 	var out: Array[String] = []
 	for id: String in inst.devices:
 		var d: PlacedDevice = inst.devices[id]
-		var match_type: bool = d.type_id.begins_with("switch") if type_id == "switch" else d.type_id == type_id
+		var match_type: bool = d.type_id == type_id
+		if type_id == "switch":
+			match_type = d.type_id.begins_with("switch")
+		elif type_id == "socket":  # outdoor sockets count as sockets
+			match_type = Catalog.is_socket(d.type_id)
 		if match_type and (room.is_empty() or _in_room(inst, d.position, room)):
 			out.append(id)
 	return out

@@ -281,7 +281,7 @@ func use_device(id: String, index: int = 0) -> void:
 	selected = id
 	if d.type_id.begins_with("switch"):
 		toggle_switch(id, index)
-	elif d.type_id == "socket" and not d.appliance.is_empty():
+	elif Catalog.is_socket(d.type_id) and not d.appliance.is_empty():
 		_sync()
 		var load_el: Load = sim.circuit.get_element(id + CircuitBuilder.APPLIANCE_ELEMENT_SUFFIX) as Load
 		if load_el != null:
@@ -984,10 +984,10 @@ func device_state(id: String) -> Dictionary:
 	if d != null:
 		if sol == null:
 			return {}
-		if d.type_id == "light":
+		if d.type_id == "light" or d.type_id == "boiler":
 			var cur: float = (sim.circuit.get_element(id) as Load).current if sim.circuit.get_element(id) is Load else 0.0
 			return {"lit": cur > SimConstants.LIGHT_LIT_CURRENT, "current": cur, "voltage": absf(sol.voltage_between(id + "/L", id + "/N"))}
-		if d.type_id == "socket":
+		if Catalog.is_socket(d.type_id):
 			var app: Load = sim.circuit.get_element(id + CircuitBuilder.APPLIANCE_ELEMENT_SUFFIX) as Load
 			return {
 				"voltage": absf(sol.voltage_between(id + "/L", id + "/N")),

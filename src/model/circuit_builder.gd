@@ -18,10 +18,12 @@ static func build(inst: Installation) -> Circuit:
 	for id: String in inst.devices:
 		var d: PlacedDevice = inst.devices[id]
 		match d.type_id:
-			"socket":
+			"socket", "socket_outdoor":
 				_add_socket(c, d)
 			"light":
 				c.add(Load.new(d.id, d.id + "/L", d.id + "/N", 60.0))
+			"boiler":
+				c.add(Load.new(d.id, d.id + "/L", d.id + "/N", Catalog.BOILER_POWER))
 			"switch_1":
 				_add_switch(c, d, SwitchElement.Kind.SINGLE_1)
 			"switch_5":
@@ -140,9 +142,9 @@ static func display_name(inst: Installation, sim_id: String) -> String:
 	if inst.devices.has(dev_id) and dev_id != Installation.PANEL_ID:
 		var d: PlacedDevice = inst.devices[dev_id]
 		if suffix.is_empty():
-			if d.type_id == "light" or d.type_id == "socket" or d.type_id == "junction_box" or d.type_id.begins_with("switch"):
+			if d.type_id in ["light", "socket", "socket_outdoor", "boiler", "junction_box"] or d.type_id.begins_with("switch"):
 				return _device_name(inst, dev_id)
-		elif d.type_id == "socket" and not d.appliance.is_empty():
+		elif Catalog.is_socket(d.type_id) and not d.appliance.is_empty():
 			var spec: Dictionary = Catalog.appliance(d.appliance)
 			return "%s %s %s" % [spec["name"], _tr("v zásuvce"), ordinal(inst, d)]
 	return sim_id
@@ -157,6 +159,10 @@ static func _device_name(inst: Installation, dev_id: String) -> String:
 			return "%s %s" % [_tr("Světlo"), ordinal(inst, d)]
 		"socket":
 			return "%s %s" % [_tr("Zásuvka"), ordinal(inst, d)]
+		"socket_outdoor":
+			return "%s %s" % [_tr("Venkovní zásuvka"), ordinal(inst, d)]
+		"boiler":
+			return "%s %s" % [_tr("Bojler"), ordinal(inst, d)]
 		"junction_box":
 			return "%s %s" % [_tr("Krabice"), ordinal(inst, d)]
 	if d.type_id.begins_with("switch"):

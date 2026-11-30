@@ -121,6 +121,12 @@ func _ready() -> void:
 			set_view_3d(true)
 			house.set_yaw(30.0)
 			house.set_show_cables(true)
+		elif shot_name == "new_devices" or shot_name == "new_devices3d":  # outdoor socket and boiler
+			_acceptance_ids()
+			_demo_place("socket_outdoor", Vector2(0.0, 2.5))
+			_demo_place("boiler", Vector2(0.0, 1.2))
+			if shot_name == "new_devices3d":
+				set_view_3d(true)
 		elif shot_name == "detail_panel":
 			_build_detail_panel()
 		elif shot_name == "editor_acceptance":

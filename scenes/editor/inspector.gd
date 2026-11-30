@@ -104,7 +104,17 @@ func _build_device(d: PlacedDevice) -> void:
 			_live_label(func(l: Label) -> void:
 				var st: Dictionary = ctl.device_state(id)
 				l.text = tr("Napětí: %s V   Proud: %s A") % [_num(float(st.get("voltage", 0.0)), 0), _num(float(st.get("current", 0.0)), 2)])
-		"socket":
+		"boiler":
+			_live_label(func(l: Label) -> void:
+				var st: Dictionary = ctl.device_state(id)
+				var heats: bool = float(st.get("current", 0.0)) > SimConstants.LIGHT_LIT_CURRENT
+				l.text = tr("Topí") if heats else tr("Netopí")
+				_set_color(l, "font_color", COL_ON if heats else COL_MUTED))
+			_live_label(func(l: Label) -> void:
+				var st: Dictionary = ctl.device_state(id)
+				l.text = tr("Napětí: %s V   Proud: %s A") % [_num(float(st.get("voltage", 0.0)), 0), _num(float(st.get("current", 0.0)), 2)])
+			_hint(tr("Bojler je připojený napevno a topí pořád, dokud má napětí."))
+		"socket", "socket_outdoor":
 			_live_label(func(l: Label) -> void:
 				l.text = tr("Napětí: %s V") % _num(float(ctl.device_state(id).get("voltage", 0.0)), 0))
 			_label(tr("Spotřebič:"))
@@ -134,7 +144,7 @@ func _build_device(d: PlacedDevice) -> void:
 				_set_color(btn, "font_hover_color", COL_ON if on else COL_OFF)})
 	if d.type_id.begins_with("switch"):
 		_hint(tr("Klikni Rukou na vypínač = přepnout."))
-	if d.type_id == "light" or d.type_id == "socket":
+	if d.type_id == "light" or Catalog.is_socket(d.type_id):
 		var why: Button = _button(tr("Proč to nefunguje?"))
 		why.pressed.connect(diagnose)
 		_diag_box = VBoxContainer.new()
@@ -142,14 +152,14 @@ func _build_device(d: PlacedDevice) -> void:
 		_content.add_child(_diag_box)
 		if _diag_for == id:
 			_fill_diagnosis()
-	if d.type_id in ["light", "socket", "junction_box"] or d.type_id.begins_with("switch"):
+	if d.type_id in ["light", "socket", "socket_outdoor", "boiler", "junction_box"] or d.type_id.begins_with("switch"):
 		var feeders: Array[String] = Diagnostics.breakers_of(ctl, id)
 		if feeders.is_empty():
 			_label(tr("Okruh: nenapojeno na jistič"))
 		else:
 			_label(tr("Okruh: %s") % CircuitBuilder.display_name(ctl.inst, feeders[0]))
 			_circuit_button(feeders[0])
-	if d.type_id in ["junction_box", "socket", "light", "panel"] or d.type_id.begins_with("switch"):
+	if d.type_id in ["junction_box", "socket", "socket_outdoor", "boiler", "light", "panel"] or d.type_id.begins_with("switch"):
 		var b: Button = _button(tr("Otevřít detail"))
 		b.pressed.connect(func() -> void: ctl.open_detail(id))
 		_hint(tr("(nebo dvojklik na prvek)"))

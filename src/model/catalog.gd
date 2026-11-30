@@ -16,12 +16,16 @@ const JUMPER_SECTION: float = 6.0  # mm^2
 const JUMPER_LENGTH: float = 0.2  # m
 const JUMPER_PRICE: float = 5.0  # Kc
 
+const BOILER_POWER: float = 2000.0  # W, fixed load of the boiler (always heating in stage 1)
+
 const _DEVICES: Dictionary = {
 	"socket": {"name": "Zásuvka 230 V", "terminals": ["L", "N", "PE"], "height": 0.3, "price": 120.0, "wall": true},
 	"switch_1": {"name": "Vypínač řaz. 1", "terminals": ["L", "1"], "height": 1.2, "price": 120.0, "wall": true},
 	"switch_5": {"name": "Vypínač řaz. 5", "terminals": ["L", "1", "2"], "height": 1.2, "price": 150.0, "wall": true},
 	"switch_6": {"name": "Vypínač řaz. 6", "terminals": ["C", "1", "2"], "height": 1.2, "price": 130.0, "wall": true},
 	"switch_7": {"name": "Vypínač řaz. 7", "terminals": ["A1", "A2", "B1", "B2"], "height": 1.2, "price": 200.0, "wall": true},
+	"socket_outdoor": {"name": "Venkovní zásuvka IP44", "terminals": ["L", "N", "PE"], "height": 0.4, "price": 160.0, "wall": true},
+	"boiler": {"name": "Bojler 80 l (2 kW)", "terminals": ["L", "N", "PE"], "height": 1.6, "price": 4500.0, "wall": true},
 	"light": {"name": "Stropní světlo 60 W", "terminals": ["L", "N", "PE"], "height": 2.6, "price": 400.0, "wall": false},
 	"junction_box": {"name": "Odbočná krabice", "terminals": [], "height": 2.3, "price": 25.0, "wall": true},
 	"panel": {"name": "Rozvodnice", "terminals": ["supply.L", "supply.PEN", "bar.N", "bar.PE"], "height": 1.5, "price": 600.0, "wall": true},
@@ -86,6 +90,11 @@ static func _translated(d: Dictionary) -> Dictionary:
 	var out: Dictionary = d.duplicate(true)
 	out["name"] = TranslationServer.translate(str(d["name"]))
 	return out
+
+
+## Sockets of every kind (indoor and outdoor): they take appliances and count as sockets in jobs.
+static func is_socket(type_id: String) -> bool:
+	return type_id == "socket" or type_id == "socket_outdoor"
 
 
 static func device(type_id: String) -> Dictionary:

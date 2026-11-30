@@ -57,6 +57,14 @@ func setup(ctl_: EditorController) -> void:
 			(_entries[-1]["button"] as Button).tooltip_text = tr("Vypínač %s") % tr(sw[0])
 	_add(box, tr("Světlo"), EditorTool.Tool.PLACE, "light", "light")
 	_add(box, tr("Krabice"), EditorTool.Tool.PLACE, "junction_box", "junction_box")
+	# after the first nine entries, so the 1–9 hotkeys of the older tools stay the same
+	var xrow: HBoxContainer = HBoxContainer.new()
+	xrow.add_theme_constant_override("separation", 4)
+	box.add_child(xrow)
+	_add(xrow, tr("Venkovní"), EditorTool.Tool.PLACE, "socket_outdoor", "socket_outdoor", true)
+	(_entries[-1]["button"] as Button).tooltip_text = tr("Venkovní zásuvka IP44")
+	_add(xrow, tr("Bojler"), EditorTool.Tool.PLACE, "boiler", "boiler", true)
+	(_entries[-1]["button"] as Button).tooltip_text = tr("Bojler 80 l, 2 kW, připojený napevno")
 	_section(box, tr("Kabely a vodiče"))
 	# cables share rows (two per row) so the whole palette fits without scrolling
 	for pair: Array in CABLE_ROWS:
