@@ -257,13 +257,21 @@ func _click_hand(p: Vector2) -> void:
 		if selected == "":
 			highlight_breaker = ""
 		return
-	selected = dev
-	var d: PlacedDevice = inst.devices[dev]
+	use_device(dev, 0)
+
+
+## The hand on a device (plan and 3D view): a switch flips rocker `index`, a socket switches its
+## appliance on or off. Other devices are only selected.
+func use_device(id: String, index: int = 0) -> void:
+	var d: PlacedDevice = inst.devices.get(id)
+	if d == null:
+		return
+	selected = id
 	if d.type_id.begins_with("switch"):
-		toggle_switch(dev, 0)
+		toggle_switch(id, index)
 	elif d.type_id == "socket" and not d.appliance.is_empty():
 		_sync()
-		var load_el: Load = sim.circuit.get_element(dev + CircuitBuilder.APPLIANCE_ELEMENT_SUFFIX) as Load
+		var load_el: Load = sim.circuit.get_element(id + CircuitBuilder.APPLIANCE_ELEMENT_SUFFIX) as Load
 		if load_el != null:
 			load_el.on = not load_el.on
 			sound("switch")
